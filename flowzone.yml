@@ -1481,45 +1481,71 @@ jobs:
         with:
           github-token: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
           script: |
-            const { execSync } = require('child_process');
-            const fs = require('fs').promises;
+            const { execFileSync } = require('child_process');
+            const git = (...args) => execFileSync('git', args, { maxBuffer: 1024 ** 3 });
+            const parentSha = process.env.PARENT_COMMIT_SHA;
 
-            // Get modified and untracked files
-            const getModifiedFiles = () => {
-              const modifiedCmd = 'git diff --name-only';
-              const untrackedCmd = 'git ls-files --others --exclude-standard';
-              const modified = execSync(modifiedCmd).toString().trim().split('\n');
-              const untracked = execSync(untrackedCmd).toString().trim().split('\n');
-              return [...new Set([...modified, ...untracked])].filter(f => f != null && !!f.trim());
+            // Stage what versionist changed exactly as `git add -A` would commit it: file modes
+            // and symlinks, deletions, ignored files left out, and .gitattributes filters (eol)
+            git('add', '-A');
+
+            // One ":<old mode> <new mode> <old sha> <new sha> <status>" record and its path per
+            // staged change, NUL-separated so git does not quote unusual paths
+            const getChanges = () => {
+              const fields = git('diff-index', '--cached', '--no-renames', '-z', parentSha).toString().split('\0');
+              const changes = [];
+              for (let i = 0; i + 1 < fields.length; i += 2) {
+                const [oldMode, newMode, oldSha, newSha, status] = fields[i].slice(1).split(' ');
+                changes.push({ file: fields[i + 1], oldMode, newMode, oldSha, newSha, status });
+              }
+              return changes;
             };
 
-            // Create tree entries for modified files
+            // Create tree entries for the staged changes
             const createTreeEntries = async () => {
-              const files = getModifiedFiles();
+              const entries = await Promise.all(getChanges().map(async ({ file, oldMode, newMode, oldSha, newSha, status }) => {
+                // Submodule pointers are not part of a version bump
+                if (newMode === '160000' || (status === 'D' && oldMode === '160000')) {
+                  return null;
+                }
 
-              const entries = await Promise.all(files.map(async (file) => {
+                // Nor is a file git only re-normalises: one committed with CRLF before an eol rule
+                // covered it shows as modified after a fresh checkout. Skip it while its raw
+                // bytes are still the parent's blob.
+                if (
+                  status === 'M' && oldMode === newMode && /^100/.test(oldMode) &&
+                  git('hash-object', '--no-filters', '--', file).toString().trim() === oldSha
+                ) {
+                  return null;
+                }
+
+                // A null sha removes the file from the base tree
+                if (status === 'D') {
+                  core.info(`Removing ${file} from tree...`);
+                  return { path: file, mode: oldMode, type: 'blob', sha: null };
+                }
+
                 core.info(`Creating blob for file ${file}...`);
-                // Read file content and create blob
-                const content = await fs.readFile(file, { encoding: 'utf8' });
+                // The staged blob, which `git add` just wrote locally (so no fetch in a blobless clone)
+                const content = git('cat-file', 'blob', newSha);
                 const { data: blob } = await github.rest.git.createBlob({
                   ...context.repo,
-                  content: Buffer.from(content).toString("base64"),
+                  content: content.toString('base64'),
                   encoding: 'base64'
                 });
 
                 return {
                   path: file,
-                  mode: '100644',
+                  mode: newMode,
                   type: 'blob',
                   sha: blob.sha
                 };
               }));
-              return entries;
+              return entries.filter(entry => entry != null);
             };
 
             // Get base tree SHA
-            const parentSha = process.env.PARENT_COMMIT_SHA;
-            const baseTreeSha = execSync(`git rev-parse "${parentSha}^{tree}"`).toString().trim();
+            const baseTreeSha = git('rev-parse', `${parentSha}^{tree}`).toString().trim();
 
             // Create new tree
             const treeEntries = await createTreeEntries();
