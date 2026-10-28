@@ -363,11 +363,11 @@ jobs:
     outputs:
       tag: ${{ steps.versionist.outputs.tag || steps.git_describe.outputs.tag }}
       semver: ${{ steps.versionist.outputs.semver || steps.git_describe.outputs.semver }}
-      sha: ${{ steps.create_tag.outputs.sha || steps.git_describe.outputs.sha }}
-      commit_sha: ${{ steps.create_commit.outputs.sha }}
-      author: ${{ steps.create_commit.outputs.author }}
-      author_email: ${{ steps.create_commit.outputs.author_email }}
-      tag_sha: ${{ steps.create_tag.outputs.sha }}
+      sha: ${{ steps.create_ref.outputs.sha || steps.create_tag_reused.outputs.sha || steps.create_tag.outputs.sha || steps.git_describe.outputs.sha }}
+      commit_sha: ${{ steps.update_ref.outputs.sha || steps.create_commit.outputs.sha }}
+      author: ${{ steps.update_ref.outputs.author || steps.create_commit.outputs.author }}
+      author_email: ${{ steps.update_ref.outputs.author_email || steps.create_commit.outputs.author_email }}
+      tag_sha: ${{ steps.create_ref.outputs.sha || steps.create_tag_reused.outputs.sha || steps.create_tag.outputs.sha }}
       has_submodules: ${{ steps.has_submodules.outputs.result || 'false' }}
     env:
       GH_DEBUG: "true"
@@ -757,23 +757,70 @@ jobs:
             core.setOutput('sha', tag.sha);
             return tag;
         if: inputs.disable_versioning != true && needs.event_types.outputs.trusted == 'true'
-      - name: Update git reference (force)
+      - name: Update git reference
+        id: update_ref
         env:
           GH_TOKEN: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
           REF: heads/${{ github.base_ref || github.event.repository.default_branch }}
           SHA: ${{ steps.create_commit.outputs.sha }}
+          PARENT_COMMIT_SHA: ${{ steps.git_describe.outputs.sha }}
+          TAG: ${{ steps.versionist.outputs.tag }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         with:
           github-token: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
           result-encoding: json
           script: |
-            const { data: ref } = await github.rest.git.updateRef({
-              ...context.repo,
-              ref: process.env.REF.replace(/^refs\//, ''),
-              sha: process.env.SHA,
-              force: true
-            });
-            return ref;
+            const ref = process.env.REF.replace(/^refs\//, '');
+            try {
+              const { data } = await github.rest.git.updateRef({
+                ...context.repo,
+                ref,
+                sha: process.env.SHA,
+                force: false
+              });
+              core.setOutput('sha', process.env.SHA);
+              return data;
+            } catch (e) {
+              if (e.status !== 422 || !/fast.forward/i.test(e.message)) {
+                throw e;
+              }
+            }
+
+            // A re-run after this step succeeded (e.g. tag creation failed) made a new versioned
+            // commit, which differs from the earlier attempt's (versionist writes timestamps into
+            // the changelog and package.json). If the branch is still at the earlier attempt's
+            // commit (same parent, same version, and the trailer), use that one instead.
+            const { PARENT_COMMIT_SHA: parent, TAG: tag } = process.env;
+            const { data: head } = await github.rest.git.getRef({ ...context.repo, ref });
+            if (parent && tag && head.object.type === 'commit') {
+              const { data: commit } = await github.rest.git.getCommit({
+                ...context.repo,
+                commit_sha: head.object.sha
+              });
+              if (
+                commit.parents.length === 1 &&
+                commit.parents[0].sha === parent &&
+                commit.message.split('\n')[0] === tag &&
+                /^Flowzone-version-commit: true$/m.test(commit.message)
+              ) {
+                core.info(`${process.env.REF} is already at ${commit.sha}, the versioned commit from an earlier attempt of this run. Using it.`);
+                core.setOutput('sha', commit.sha);
+                core.setOutput('author', commit.author.name);
+                core.setOutput('author_email', commit.author.email);
+                return head;
+              }
+            }
+            const released = tag && await github.rest.git.getRef({ ...context.repo, ref: `tags/${tag}` })
+              .then(() => true, () => false);
+            core.setFailed(`${process.env.REF} has moved since ${parent || 'the commit this run started from'} ` +
+              '(another merge or push landed while this run was versioning, or this is a re-run after later ' +
+              'merges), so the versioned commit was not pushed, and re-running this run will not help. ' +
+              (released
+                ? `${tag} already exists, so this version was already released. To retry later jobs of ` +
+                  'a run, use "Re-run failed jobs" rather than "Re-run all jobs".'
+                : 'The next run that versions the branch includes these changes: normally the one for the ' +
+                  'newer commit, or after a direct push, the next merge. If an earlier attempt of this run ' +
+                  `already pushed its versioned commit, ${tag || 'that version'} stays untagged.`));
         if: |
           (
             github.event.pull_request.merged ||
@@ -781,22 +828,80 @@ jobs:
           ) &&
           steps.create_commit.outputs.sha &&
           needs.event_types.outputs.trusted == 'true'
-      - name: Create git reference
+      - name: Create tag object for the earlier attempt's versioned commit
+        id: create_tag_reused
         env:
           GH_TOKEN: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
-          REF: refs/tags/${{ steps.versionist.outputs.tag }}
-          SHA: ${{ steps.create_tag.outputs.sha }}
+          TAG: ${{ steps.versionist.outputs.tag }}
+          MESSAGE: ${{ steps.versionist.outputs.tag }}
+          SHA: ${{ steps.update_ref.outputs.sha }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         with:
           github-token: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
           result-encoding: json
           script: |
-            const { data: ref } = await github.rest.git.createRef({
+            const { data: tag } = await github.rest.git.createTag({
               ...context.repo,
-              ref: process.env.REF,
-              sha: process.env.SHA
+              tag: process.env.TAG,
+              message: process.env.MESSAGE,
+              object: process.env.SHA,
+              type: 'commit'
             });
-            return ref;
+            core.setOutput('sha', tag.sha);
+            return tag;
+        if: |
+          inputs.disable_versioning != true &&
+          needs.event_types.outputs.trusted == 'true' &&
+          steps.update_ref.outputs.sha &&
+          steps.update_ref.outputs.sha != steps.create_commit.outputs.sha
+      - name: Create git reference
+        id: create_ref
+        env:
+          GH_TOKEN: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
+          REF: refs/tags/${{ steps.versionist.outputs.tag }}
+          SHA: ${{ steps.create_tag_reused.outputs.sha || steps.create_tag.outputs.sha }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        with:
+          github-token: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
+          result-encoding: json
+          script: |
+            try {
+              const { data: ref } = await github.rest.git.createRef({
+                ...context.repo,
+                ref: process.env.REF,
+                sha: process.env.SHA
+              });
+              core.setOutput('sha', process.env.SHA);
+              return ref;
+            } catch (e) {
+              if (e.status !== 422) {
+                throw e;
+              }
+              // A re-run can find the tag already created by an earlier attempt. Accept it if it is an
+              // annotated tag with the same name for the same commit.
+              let existing, theirs, ours;
+              try {
+                ({ data: existing } = await github.rest.git.getRef({
+                  ...context.repo,
+                  ref: process.env.REF.replace(/^refs\//, '')
+                }));
+                if (existing.object.type === 'tag') {
+                  [{ data: theirs }, { data: ours }] = await Promise.all(
+                    [existing.object.sha, process.env.SHA].map((tag_sha) =>
+                      github.rest.git.getTag({ ...context.repo, tag_sha })
+                    )
+                  );
+                }
+              } catch {
+                throw e;
+              }
+              if (theirs == null || theirs.tag !== ours.tag || theirs.object.sha !== ours.object.sha) {
+                throw e;
+              }
+              core.info(`${process.env.REF} already exists for ${ours.object.sha}, from an earlier attempt of this run. Using it.`);
+              core.setOutput('sha', theirs.sha);
+              return existing;
+            }
         if: |
           (
             github.event.pull_request.merged ||
@@ -1108,6 +1213,7 @@ jobs:
           github.event.pull_request.merged &&
           needs.versioned_source.outputs.commit_sha != ''
       - name: Create git reference
+        id: create_ref
         env:
           GH_TOKEN: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
           REF: refs/tags/production-${{ steps.timestamp.outputs.datetime }}
@@ -1117,12 +1223,43 @@ jobs:
           github-token: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
           result-encoding: json
           script: |
-            const { data: ref } = await github.rest.git.createRef({
-              ...context.repo,
-              ref: process.env.REF,
-              sha: process.env.SHA
-            });
-            return ref;
+            try {
+              const { data: ref } = await github.rest.git.createRef({
+                ...context.repo,
+                ref: process.env.REF,
+                sha: process.env.SHA
+              });
+              core.setOutput('sha', process.env.SHA);
+              return ref;
+            } catch (e) {
+              if (e.status !== 422) {
+                throw e;
+              }
+              // A re-run can find the tag already created by an earlier attempt. Accept it if it is an
+              // annotated tag with the same name for the same commit.
+              let existing, theirs, ours;
+              try {
+                ({ data: existing } = await github.rest.git.getRef({
+                  ...context.repo,
+                  ref: process.env.REF.replace(/^refs\//, '')
+                }));
+                if (existing.object.type === 'tag') {
+                  [{ data: theirs }, { data: ours }] = await Promise.all(
+                    [existing.object.sha, process.env.SHA].map((tag_sha) =>
+                      github.rest.git.getTag({ ...context.repo, tag_sha })
+                    )
+                  );
+                }
+              } catch {
+                throw e;
+              }
+              if (theirs == null || theirs.tag !== ours.tag || theirs.object.sha !== ours.object.sha) {
+                throw e;
+              }
+              core.info(`${process.env.REF} already exists for ${ours.object.sha}, from an earlier attempt of this run. Using it.`);
+              core.setOutput('sha', theirs.sha);
+              return existing;
+            }
         if: |
           github.event.pull_request.merged &&
           steps.create_tag.outputs.sha
