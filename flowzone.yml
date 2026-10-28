@@ -806,16 +806,33 @@
   - &publishSBOMToDependencyTrack
     name: Publish SBOM To Dependency Track
     if: ${{ env.SERVER_HOSTNAME != '' }}
+    # Build the request body in a file: once base64 encoded, a BOM can exceed the 128 KiB
+    # limit Linux puts on a single command-line argument.
+    # A failed upload only warns, so a Dependency-Track outage can't fail the run.
     run: |
-      curl -X "PUT" "https://${{ env.SERVER_HOSTNAME }}/api/v1/bom" \
+      if [ ! -s "${BOM_FILE}" ]
+      then
+        echo "::warning::SBOM file ${BOM_FILE} is missing or empty, not uploading it to Dependency-Track"
+        exit 0
+      fi
+
+      payload="$(mktemp -p "${RUNNER_TEMP}")"
+      trap 'rm -f "${payload}"' EXIT
+      jq -n \
+        --arg projectName "${PROJECT_NAME}" \
+        --arg projectVersion "${PROJECT_VERSION}" \
+        --rawfile bom <(base64 -w 0 "${BOM_FILE}") \
+        '{projectName: $projectName, projectVersion: $projectVersion, autoCreate: "true", bom: $bom}' \
+        > "${payload}"
+
+      if ! curl --fail-with-body -sS -X PUT "https://${SERVER_HOSTNAME}/api/v1/bom" \
         -H 'Content-Type: application/json' \
-        -H 'X-API-Key: ${{env.API_KEY}}' \
-         -d '{
-          "projectName": "'"${{env.PROJECT_NAME}}"'",
-          "projectVersion": "'"${{env.PROJECT_VERSION}}"'",
-          "autoCreate": "true",
-          "bom": "'"$(base64 -w 0 "${{ env.BOM_FILE }}")"'"
-        }'
+        -H "X-API-Key: ${API_KEY}" \
+        --data-binary @"${payload}" \
+        --write-out '\n'
+      then
+        echo "::warning::Failed to upload the SBOM to Dependency-Track"
+      fi
 
   - &convenienceFunctions
     name: Convenience functions
