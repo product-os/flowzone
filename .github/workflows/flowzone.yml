@@ -480,19 +480,58 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
-          submodules: recursive
-          ref: ${{ github.event.pull_request.head.sha || '¯\_(ツ)_/¯' }}
+          filter: blob:none
+          submodules: false
           token: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || '¯\_(ツ)_/¯' }}
       - if: github.event.pull_request.state != 'open'
         name: Checkout ${{ github.sha }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
-          submodules: recursive
-          ref: ${{ github.sha || '¯\_(ツ)_/¯' }}
+          filter: blob:none
+          submodules: false
           token: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
           persist-credentials: false
+          ref: ${{ github.sha || '¯\_(ツ)_/¯' }}
+      - name: Checkout submodules
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        if: hashFiles('.gitmodules') != ''
+        env:
+          GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: --filter=blob:none
+        with:
+          script: |
+            const token = process.env.GIT_AUTH_TOKEN;
+            const authHeader = Buffer.from(`x-access-token:${token}`).toString('base64');
+            const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
+
+            const { spawnSync } = require('child_process');
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Check submodule branches
         if: inputs.check_gitmodules_branches == true && steps.has_submodules.outputs.result == 'true'
         run: |
@@ -573,6 +612,29 @@ jobs:
           result-encoding: json
           script: |
             const { runBalenaVersionist } = require('balena-versionist');
+
+            // The checkout is blobless and keeps no credentials, so git commands that need an
+            // old file version (versionist's nested changelog fallback runs `git log -U0`) fetch
+            // it lazily and fail in private repos. Pass this step's token to git through the
+            // environment, for this process and its children only.
+            const auth = Buffer.from(`x-access-token:${process.env.GITHUB_TOKEN}`).toString('base64');
+            core.setSecret(auth);
+            const gitConfig = {
+              [`http.${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY_OWNER}/.extraheader`]:
+                `AUTHORIZATION: basic ${auth}`,
+              // Submodules keep their .gitmodules URL as origin, as the SSH-to-HTTPS rewrite was
+              // only passed to the clone. Versionist itself never reads submodule file contents
+              // (`git log --submodule` reads only their commits), so this is only a safeguard for
+              // lazy fetches inside submodules, e.g. from a repo's custom versionist.conf.js.
+              'url.https://github.com/.insteadOf': 'git@github.com:',
+            };
+            let n = Number(process.env.GIT_CONFIG_COUNT ?? 0);
+            for (const [key, value] of Object.entries(gitConfig)) {
+              process.env[`GIT_CONFIG_KEY_${n}`] = key;
+              process.env[`GIT_CONFIG_VALUE_${n}`] = value;
+              n++;
+            }
+            process.env.GIT_CONFIG_COUNT = `${n}`;
 
             let version;
             try {
@@ -1467,6 +1529,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -1474,8 +1537,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -1595,6 +1680,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -1602,8 +1688,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -1798,6 +1906,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -1805,8 +1914,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -2085,6 +2216,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -2092,8 +2224,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -2250,6 +2404,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -2257,8 +2412,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -2342,6 +2519,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -2349,8 +2527,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -2581,6 +2781,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -2588,8 +2789,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -2783,6 +3006,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -2790,8 +3014,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -2935,6 +3181,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -2942,8 +3189,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -3244,6 +3513,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -3251,8 +3521,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -3795,6 +4087,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -3802,8 +4095,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -4068,6 +4383,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -4075,8 +4391,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -4162,6 +4500,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -4169,8 +4508,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -4316,6 +4677,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -4323,8 +4685,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -4466,6 +4850,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -4473,8 +4858,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -4604,6 +5011,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -4611,8 +5019,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -4729,6 +5159,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -4736,8 +5167,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -4911,6 +5364,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -4918,8 +5372,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -5025,6 +5501,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -5032,8 +5509,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -5174,6 +5673,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -5181,8 +5681,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -5279,6 +5801,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -5286,8 +5809,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -5389,6 +5934,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -5396,8 +5942,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -5478,6 +6046,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -5485,8 +6054,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -5558,6 +6149,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -5565,8 +6157,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -5650,6 +6264,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -5657,8 +6272,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -5735,6 +6372,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -5742,8 +6380,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -5815,6 +6475,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -5822,8 +6483,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -5889,6 +6572,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -5896,8 +6580,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -5982,6 +6688,7 @@ jobs:
         if: needs.versioned_source.outputs.has_submodules == 'true'
         env:
           GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          SUBMODULE_UPDATE_ARGS: ""
         with:
           script: |
             const token = process.env.GIT_AUTH_TOKEN;
@@ -5989,8 +6696,30 @@ jobs:
             const authConfig = `http.https://github.com/.extraheader=Authorization: basic ${authHeader}`;
 
             const { spawnSync } = require('child_process');
-            // Clone submodules in parallel rather than one at a time (git's default).
-            spawnSync('git', ['-c', authConfig, 'submodule', 'update', '--init', '--recursive', '--jobs=8'], { stdio: 'inherit' });
+            const update = (extraArgs) => spawnSync('git', [
+              '-c', authConfig,
+              // Match actions/checkout, which rewrites SSH submodule URLs to HTTPS.
+              '-c', 'url.https://github.com/.insteadOf=git@github.com:',
+              // Clone submodules in parallel rather than one at a time (git's default).
+              'submodule', 'update', '--init', '--recursive', '--jobs=8',
+              ...extraArgs,
+            ], { stdio: 'inherit' });
+
+            const extraArgs = (process.env.SUBMODULE_UPDATE_ARGS ?? '').split(/\s+/).filter(Boolean);
+            let result = update(extraArgs);
+            // The extra flags can be too new for the runner's git (--filter needs git 2.36),
+            // so retry once without them before failing.
+            if (!result.error && result.status !== 0 && extraArgs.length > 0) {
+              core.warning(`git submodule update failed with ${extraArgs.join(' ')}, retrying without`);
+              result = update([]);
+            }
+
+            // spawnSync does not throw on a non-zero exit, so a failed clone would otherwise
+            // let the job carry on without its submodules.
+            if (result.error) throw result.error;
+            if (result.status !== 0) {
+              core.setFailed(`git submodule update failed with exit status ${result.status}`);
+            }
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
         shell: bash --noprofile --norc -eo pipefail -x {0}
