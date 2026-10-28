@@ -341,7 +341,9 @@ jobs:
             const merged = prs.find((pr) => pr.merged_at != null);
             if (!merged) return;
             core.setOutput("merged_pr", merged.number);
-            if (merged.head.repo.full_name !== context.payload.repository.full_name) {
+            // head.repo is null once the head repository is deleted, which only a fork can be
+            // while this repository exists. Contributors often delete forks before the merge.
+            if (merged.head.repo?.full_name !== context.payload.repository.full_name) {
               core.setOutput("fork_merge", "true");
             }
       - name: Warn on deprecated restrict_custom_actions
