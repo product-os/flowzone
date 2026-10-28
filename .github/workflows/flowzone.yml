@@ -6797,7 +6797,7 @@ jobs:
               local attempt=0
               local exitCode=0
               set +e
-              while [[ \$attempt < \$max_attempts ]]; do
+              while (( attempt < max_attempts )); do
                   "\$@"
                   exitCode=\$?
                   [[ \$exitCode == 0 ]] && break
@@ -7204,7 +7204,7 @@ jobs:
               local attempt=0
               local exitCode=0
               set +e
-              while [[ \$attempt < \$max_attempts ]]; do
+              while (( attempt < max_attempts )); do
                   "\$@"
                   exitCode=\$?
                   [[ \$exitCode == 0 ]] && break
