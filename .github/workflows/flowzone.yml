@@ -6015,7 +6015,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: gh-release-${{ matrix.target }}
+          name: gh-release-${{ matrix.package }}-${{ matrix.target }}
           path: ${{ matrix.package }}-${{ matrix.target }}.tar.gz
           retention-days: 1
   cargo_finalize:

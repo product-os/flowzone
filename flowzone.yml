@@ -4993,7 +4993,8 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: gh-release-${{ matrix.target }}
+          # One artifact per matrix job: with several binaries, a target-only name collides.
+          name: gh-release-${{ matrix.package }}-${{ matrix.target }}
           path: ${{ matrix.package }}-${{ matrix.target }}.tar.gz
           retention-days: 1
 
