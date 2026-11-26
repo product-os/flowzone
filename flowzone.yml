@@ -168,7 +168,7 @@
     name: Checkout versioned commit
     uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     if: needs.versioned_source.outputs.sha
-    with:
+    with: &checkoutVersionedCommitWith
       # Fetch depth 1 for maximum speed, we only need the single commit.
       fetch-depth: 1
       # Note that fetch-tags is not currently working as described if fetch depth != 0
@@ -179,6 +179,14 @@
       # This ref was pushed by the versioned source job.
       ref: ${{ needs.versioned_source.outputs.sha }}
       <<: *checkoutAuth
+
+  # For jobs that never clone submodules. The job's own token can read the repository, so they
+  # need no org-wide app token, nor FLOWZONE_TOKEN (which may have a much wider scope).
+  - &checkoutVersionedCommitDefaultToken
+    <<: *checkoutVersionedCommit
+    with:
+      <<: *checkoutVersionedCommitWith
+      token: ${{ github.token }}
 
   # Update the local tag ref so that it may be consumed by build steps that need to know the version of the source.
   # On merged PRs, this ref should already be up-to-date locally unless we are hit by this:
@@ -2415,10 +2423,7 @@ jobs:
       PACKAGE_JSON_PATH: "${{ inputs.working_directory }}/package.json"
 
     steps:
-      - *decodePrivateKey
-      - *getCheckoutToken
-      - *checkoutVersionedCommit
-      - *checkoutSubmodules
+      - *checkoutVersionedCommitDefaultToken
       - *updateVersionedTagRef
 
       - name: Process package.json
@@ -2887,10 +2892,7 @@ jobs:
       python_sbom: ${{ inputs.generate_sbom }}
 
     steps:
-      - *decodePrivateKey
-      - *getCheckoutToken
-      - *checkoutVersionedCommit
-      - *checkoutSubmodules
+      - *checkoutVersionedCommitDefaultToken
       - *updateVersionedTagRef
 
       - name: Identify Poetry project
@@ -2991,10 +2993,7 @@ jobs:
       rust_toolchain: ${{steps.rust_version.outputs.value || 'stable' }}
 
     steps:
-      - *decodePrivateKey
-      - *getCheckoutToken
-      - *checkoutVersionedCommit
-      - *checkoutSubmodules
+      - *checkoutVersionedCommitDefaultToken
       - *updateVersionedTagRef
 
       - id: cargo_targets
@@ -3020,7 +3019,8 @@ jobs:
           RESULT=$(yq -oj Cargo.toml | jq -r '(.package."rust-version" // .workspace.package."rust-version") | select(. != null)')
           echo "value=$RESULT" >> "${GITHUB_OUTPUT}"
 
-  # check for balena.yml in source
+  # Parse the balena_slugs input into a matrix.
+  # This only reads an input, so it does not check out the source.
   is_balena:
     name: Is balena
     runs-on: ${{ fromJSON(inputs.runs_on) }}
@@ -3029,21 +3029,12 @@ jobs:
       - versioned_source
     if: inputs.balena_slugs != ''
 
-    <<: *customWorkingDirectory
-
-    permissions:
-      contents: read # Checkout versioned source
+    permissions: {}
 
     outputs:
       balena_slugs: ${{ steps.balena_slugs.outputs.result }}
 
     steps:
-      - *decodePrivateKey
-      - *getCheckoutToken
-      - *checkoutVersionedCommit
-      - *checkoutSubmodules
-      - *updateVersionedTagRef
-
       - id: balena_slugs
         <<: *jsonArrayBuilder
         env:
@@ -4099,10 +4090,7 @@ jobs:
     #   packages: write # push manifests to ghcr.io (optional)
 
     steps:
-      - *decodePrivateKey
-      - *getCheckoutToken
-      - *checkoutVersionedCommit
-      - *checkoutSubmodules
+      - *checkoutVersionedCommitDefaultToken
       - *updateVersionedTagRef
 
       - *sanitizeDockerStrings
@@ -4629,15 +4617,10 @@ jobs:
 
     <<: *rootWorkingDirectory
 
-    permissions:
-      contents: read # Checkout versioned source
+    permissions: {}
 
     steps:
       - *decodePrivateKey
-      - *getCheckoutToken
-      - *checkoutVersionedCommit
-      - *checkoutSubmodules
-      - *updateVersionedTagRef
 
       - <<: *getGitHubAppToken
         with:
@@ -4702,15 +4685,10 @@ jobs:
 
     <<: *rootWorkingDirectory
 
-    permissions:
-      contents: read # Checkout versioned source
+    permissions: {}
 
     steps:
       - *decodePrivateKey
-      - *getCheckoutToken
-      - *checkoutVersionedCommit
-      - *checkoutSubmodules
-      - *updateVersionedTagRef
 
       - <<: *getGitHubAppToken
         with:
