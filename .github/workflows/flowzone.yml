@@ -1589,12 +1589,12 @@ jobs:
               RUNNER_RELEASE=$(pwsh.exe -Command "(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').DisplayVersion")
               ;;
             *)
-              echo ":error:Unsupported OS: ${{ runner.OS }}"
+              echo "::error::Unsupported OS: ${{ runner.OS }}"
               ;;
           esac
 
           if [[ -z "${RUNNER_RELEASE:-}" ]]; then
-            echo ":error:Failed to get runner OS release"
+            echo "::error::Failed to get runner OS release"
             exit 1
           fi
 
@@ -2313,12 +2313,12 @@ jobs:
               RUNNER_RELEASE=$(pwsh.exe -Command "(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').DisplayVersion")
               ;;
             *)
-              echo ":error:Unsupported OS: ${{ runner.OS }}"
+              echo "::error::Unsupported OS: ${{ runner.OS }}"
               ;;
           esac
 
           if [[ -z "${RUNNER_RELEASE:-}" ]]; then
-            echo ":error:Failed to get runner OS release"
+            echo "::error::Failed to get runner OS release"
             exit 1
           fi
 
@@ -4574,12 +4574,12 @@ jobs:
               RUNNER_RELEASE=$(pwsh.exe -Command "(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').DisplayVersion")
               ;;
             *)
-              echo ":error:Unsupported OS: ${{ runner.OS }}"
+              echo "::error::Unsupported OS: ${{ runner.OS }}"
               ;;
           esac
 
           if [[ -z "${RUNNER_RELEASE:-}" ]]; then
-            echo ":error:Failed to get runner OS release"
+            echo "::error::Failed to get runner OS release"
             exit 1
           fi
 
@@ -4751,12 +4751,12 @@ jobs:
               RUNNER_RELEASE=$(pwsh.exe -Command "(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').DisplayVersion")
               ;;
             *)
-              echo ":error:Unsupported OS: ${{ runner.OS }}"
+              echo "::error::Unsupported OS: ${{ runner.OS }}"
               ;;
           esac
 
           if [[ -z "${RUNNER_RELEASE:-}" ]]; then
-            echo ":error:Failed to get runner OS release"
+            echo "::error::Failed to get runner OS release"
             exit 1
           fi
 
@@ -4924,12 +4924,12 @@ jobs:
               RUNNER_RELEASE=$(pwsh.exe -Command "(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').DisplayVersion")
               ;;
             *)
-              echo ":error:Unsupported OS: ${{ runner.OS }}"
+              echo "::error::Unsupported OS: ${{ runner.OS }}"
               ;;
           esac
 
           if [[ -z "${RUNNER_RELEASE:-}" ]]; then
-            echo ":error:Failed to get runner OS release"
+            echo "::error::Failed to get runner OS release"
             exit 1
           fi
 
@@ -5085,12 +5085,12 @@ jobs:
               RUNNER_RELEASE=$(pwsh.exe -Command "(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').DisplayVersion")
               ;;
             *)
-              echo ":error:Unsupported OS: ${{ runner.OS }}"
+              echo "::error::Unsupported OS: ${{ runner.OS }}"
               ;;
           esac
 
           if [[ -z "${RUNNER_RELEASE:-}" ]]; then
-            echo ":error:Failed to get runner OS release"
+            echo "::error::Failed to get runner OS release"
             exit 1
           fi
 
@@ -6938,12 +6938,12 @@ jobs:
               RUNNER_RELEASE=$(pwsh.exe -Command "(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').DisplayVersion")
               ;;
             *)
-              echo ":error:Unsupported OS: ${{ runner.OS }}"
+              echo "::error::Unsupported OS: ${{ runner.OS }}"
               ;;
           esac
 
           if [[ -z "${RUNNER_RELEASE:-}" ]]; then
-            echo ":error:Failed to get runner OS release"
+            echo "::error::Failed to get runner OS release"
             exit 1
           fi
 
