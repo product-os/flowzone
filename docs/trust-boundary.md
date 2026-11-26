@@ -145,9 +145,10 @@ consume its `custom_publish` output (the action bodies are caller-defined).
 - Fork publish-path bugs surface at merge, not during review, because forks cannot draft-publish.
 - A repo without the `push` trigger gets fork test-only, and will need it once internal
   branches move onto the push lane.
-- `push`-merge runs share the default-branch concurrency group with `cancel-in-progress: false`;
-  GitHub keeps one pending run per group, so stacked merges can drop a pending publish. Re-run the
-  workflow for the affected merge commit.
+- Merged-PR runs and `push` runs each have a default-branch concurrency group (the group includes
+  the event name, so a merge's own push cannot evict its merged-PR run) with
+  `cancel-in-progress: false`; GitHub keeps one pending run per group, so stacked merges can drop
+  a pending publish. Re-run the workflow for the affected merge commit.
 
 ## Runners
 
