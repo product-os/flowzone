@@ -1458,18 +1458,20 @@ jobs:
           github-token: ${{ github.token }}
           result-encoding: json
           script: |
-            const { data } = await github.rest.repos.getContent({
+            const { data } = await github.rest.git.getTree({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              ref: process.env.REF
+              tree_sha: process.env.REF
             });
+            if (data.truncated) {
+              core.warning('The file list is truncated');
+            }
 
-            // Directory listings report symlinks (and submodules) as `file` too, so a
-            // symlinked manifest is kept: e.g. the self-test's tests/README.md is a
-            // symlink to the root README.md.
-            return data
-              .filter(item => item.type === 'file')
-              .map(item => item.name);
+            // Everything but subdirectories, as the Contents API lists files
+            // (it reports symlinks and submodules as files too).
+            return data.tree
+              .filter(item => item.type !== 'tree')
+              .map(item => item.path);
       - name: List files in working directory
         id: working-dir
         if: inputs.working_directory && inputs.working_directory != '.'
@@ -1481,19 +1483,21 @@ jobs:
           github-token: ${{ github.token }}
           result-encoding: json
           script: |
-            const { data } = await github.rest.repos.getContent({
+            const path = process.env.WORKING_DIRECTORY.startsWith('./') ? process.env.WORKING_DIRECTORY.slice(2) : process.env.WORKING_DIRECTORY;
+            const { data } = await github.rest.git.getTree({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              ref: process.env.REF,
-              path: process.env.WORKING_DIRECTORY.startsWith('./') ? process.env.WORKING_DIRECTORY.slice(2) : process.env.WORKING_DIRECTORY
+              tree_sha: `${process.env.REF}:${path}`
             });
+            if (data.truncated) {
+              core.warning('The file list is truncated');
+            }
 
-            // Directory listings report symlinks (and submodules) as `file` too, so a
-            // symlinked manifest is kept: e.g. the self-test's tests/README.md is a
-            // symlink to the root README.md.
-            return data
-              .filter(item => item.type === 'file')
-              .map(item => item.name);
+            // Everything but subdirectories, as the Contents API lists files
+            // (it reports symlinks and submodules as files too).
+            return data.tree
+              .filter(item => item.type !== 'tree')
+              .map(item => item.path);
   pre_commit_hooks:
     name: Pre-commit hooks
     runs-on: ${{ fromJSON(inputs.runs_on) }}

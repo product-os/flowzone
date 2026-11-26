@@ -2260,8 +2260,9 @@ jobs:
       workdir: ${{ steps.working-dir.outputs.result || steps.project-root.outputs.result }}
 
     steps:
-      # Use GitHub REST API to safely get contents, limiting to one directory
-      # https://octokit.github.io/rest.js/v21/#repos-get-content
+      # Use GitHub REST API to safely get contents, limiting to one directory.
+      # The Git Trees API, unlike the Contents API, is not capped at 1,000 entries.
+      # https://docs.github.com/en/rest/git/trees#get-a-tree
       - name: List files in project root
         id: project-root
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
@@ -2273,22 +2274,24 @@ jobs:
           github-token: ${{ github.token }}
           result-encoding: json
           script: |
-            const { data } = await github.rest.repos.getContent({
+            const { data } = await github.rest.git.getTree({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              ref: process.env.REF
+              tree_sha: process.env.REF
             });
+            if (data.truncated) {
+              core.warning('The file list is truncated');
+            }
 
-            // Directory listings report symlinks (and submodules) as `file` too, so a
-            // symlinked manifest is kept: e.g. the self-test's tests/README.md is a
-            // symlink to the root README.md.
-            return data
-              .filter(item => item.type === 'file')
-              .map(item => item.name);
+            // Everything but subdirectories, as the Contents API lists files
+            // (it reports symlinks and submodules as files too).
+            return data.tree
+              .filter(item => item.type !== 'tree')
+              .map(item => item.path);
 
       # Use GitHub REST API to safely get contents, limiting to one directory
       # https://github.com/actions/github-script
-      # https://octokit.github.io/rest.js/v21/#repos-get-content
+      # https://docs.github.com/en/rest/git/trees#get-a-tree
       - name: List files in working directory
         id: working-dir
         if: inputs.working_directory && inputs.working_directory != '.'
@@ -2303,19 +2306,21 @@ jobs:
           result-encoding: json
           # Remove preceeding ./ from the working directory if it exists.
           script: |
-            const { data } = await github.rest.repos.getContent({
+            const path = process.env.WORKING_DIRECTORY.startsWith('./') ? process.env.WORKING_DIRECTORY.slice(2) : process.env.WORKING_DIRECTORY;
+            const { data } = await github.rest.git.getTree({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              ref: process.env.REF,
-              path: process.env.WORKING_DIRECTORY.startsWith('./') ? process.env.WORKING_DIRECTORY.slice(2) : process.env.WORKING_DIRECTORY
+              tree_sha: `${process.env.REF}:${path}`
             });
+            if (data.truncated) {
+              core.warning('The file list is truncated');
+            }
 
-            // Directory listings report symlinks (and submodules) as `file` too, so a
-            // symlinked manifest is kept: e.g. the self-test's tests/README.md is a
-            // symlink to the root README.md.
-            return data
-              .filter(item => item.type === 'file')
-              .map(item => item.name);
+            // Everything but subdirectories, as the Contents API lists files
+            // (it reports symlinks and submodules as files too).
+            return data.tree
+              .filter(item => item.type !== 'tree')
+              .map(item => item.path);
 
   # Run pre-commit hooks if the config file exists in the project root.
   # This step will fail if the hooks find any differences after running.
