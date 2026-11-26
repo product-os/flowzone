@@ -2173,7 +2173,14 @@ jobs:
     runs-on: ${{ fromJSON(inputs.runs_on) }}
     timeout-minutes: ${{ fromJSON(inputs.jobs_timeout_minutes) }}
     needs:
+      - file_list
       - versioned_source
+    if: |
+      contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'pyproject.toml') &&
+      (
+        github.event.action != 'closed' ||
+        github.event.pull_request.merged == true
+      )
     defaults:
       run:
         working-directory: ${{ inputs.working_directory }}
@@ -2360,8 +2367,15 @@ jobs:
     runs-on: ${{ fromJSON(inputs.runs_on) }}
     timeout-minutes: ${{ fromJSON(inputs.jobs_timeout_minutes) }}
     needs:
+      - file_list
       - versioned_source
-    if: inputs.cargo_targets != ''
+    if: |
+      inputs.cargo_targets != '' &&
+      contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'Cargo.toml') &&
+      (
+        github.event.action != 'closed' ||
+        github.event.pull_request.merged == true
+      )
     defaults:
       run:
         working-directory: ${{ inputs.working_directory }}
