@@ -168,7 +168,7 @@
     name: Checkout versioned commit
     uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     if: needs.versioned_source.outputs.sha
-    with:
+    with: &checkoutVersionedCommitWith
       # Fetch depth 1 for maximum speed, we only need the single commit.
       fetch-depth: 1
       # Note that fetch-tags is not currently working as described if fetch depth != 0
@@ -179,6 +179,14 @@
       # This ref was pushed by the versioned source job.
       ref: ${{ needs.versioned_source.outputs.sha }}
       <<: *checkoutAuth
+
+  # For jobs that never clone submodules. The job's own token can read the repository, so they
+  # need no org-wide app token, nor FLOWZONE_TOKEN (which may have a much wider scope).
+  - &checkoutVersionedCommitDefaultToken
+    <<: *checkoutVersionedCommit
+    with:
+      <<: *checkoutVersionedCommitWith
+      token: ${{ github.token }}
 
   # Update the local tag ref so that it may be consumed by build steps that need to know the version of the source.
   # On merged PRs, this ref should already be up-to-date locally unless we are hit by this:
@@ -1955,9 +1963,7 @@ jobs:
       contents: read # Checkout versioned source
 
     steps:
-      - *decodePrivateKey
-      - *getCheckoutToken
-      - *checkoutVersionedCommit
+      - *checkoutVersionedCommitDefaultToken
       # - *checkoutSubmodules # actionlint does not need submodules
       - *updateVersionedTagRef
 
@@ -2001,8 +2007,7 @@ jobs:
 
     steps:
       - *decodePrivateKey
-      - *getCheckoutToken
-      - *checkoutVersionedCommit
+      - *checkoutVersionedCommitDefaultToken
       # - *checkoutSubmodules # octoscan does not need submodules
       - *updateVersionedTagRef
 

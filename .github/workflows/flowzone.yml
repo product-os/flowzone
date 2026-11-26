@@ -1163,21 +1163,6 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Decode private key
-        if: inputs.app_id
-        id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
-        with:
-          secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
-      - name: Generate GitHub App installation token for checkout
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
-        if: inputs.app_id && needs.versioned_source.outputs.has_submodules == 'true'
-        id: checkout_token
-        with:
-          client-id: ${{ inputs.app_id }}
-          private-key: ${{ steps.decode.outputs.private-key }}
-          permission-contents: read
-          owner: ${{ github.repository_owner }}
       - name: Checkout versioned commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         if: needs.versioned_source.outputs.sha
@@ -1186,7 +1171,7 @@ jobs:
           fetch-tags: false
           submodules: false
           ref: ${{ needs.versioned_source.outputs.sha }}
-          token: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          token: ${{ github.token }}
           persist-credentials: false
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
@@ -1226,15 +1211,6 @@ jobs:
         uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
-      - name: Generate GitHub App installation token for checkout
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
-        if: inputs.app_id && needs.versioned_source.outputs.has_submodules == 'true'
-        id: checkout_token
-        with:
-          client-id: ${{ inputs.app_id }}
-          private-key: ${{ steps.decode.outputs.private-key }}
-          permission-contents: read
-          owner: ${{ github.repository_owner }}
       - name: Checkout versioned commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         if: needs.versioned_source.outputs.sha
@@ -1243,7 +1219,7 @@ jobs:
           fetch-tags: false
           submodules: false
           ref: ${{ needs.versioned_source.outputs.sha }}
-          token: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          token: ${{ github.token }}
           persist-credentials: false
       - name: Update versioned tag reference
         if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
