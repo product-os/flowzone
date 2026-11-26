@@ -3417,7 +3417,7 @@ jobs:
             const getModifiedFiles = () => {
               const diff = spawnSync(
                 'sh',
-                ['-c', `git diff --submodule=diff ${process.env.BASE_SHA} ${process.env.HEAD_SHA} | sed -rn \'s|^--- a/(.*)$|\\1|p\'`],
+                ['-c', `git diff --no-renames --submodule=diff ${process.env.BASE_SHA} ${process.env.HEAD_SHA} | awk \'/^diff --git /{h=1} /^@@ /{h=0} h && sub(/^(--- a|[+][+][+] b)\\//, "") {sub(/\\t$/, ""); print}\' | sort -u`],
                 { encoding: 'utf8' }
               );
               return diff.stdout.split('\n').filter(f => f != null && !!f.trim())
@@ -3438,7 +3438,7 @@ jobs:
 
               // Keep stack if template is modified or workflow is modified
               return modifiedFiles.some(file =>
-                file === template || file.startsWith('.github/workflows/' || /^aws-cf-templates\.(y(a)?ml|json)$/.test(file))
+                file === template || file.startsWith('.github/workflows/') || /^aws-cf-templates\.(y(a)?ml|json)$/.test(file)
               );
             });
 
