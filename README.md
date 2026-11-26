@@ -423,7 +423,7 @@ If a `package-lock.json` or an `npm-shrinkwrap.json` file is found in the root o
 If a build script is present in `package.json` it will be called before the tests are run. Testing is done by calling `npm test`.
 
 Multiple LTS versions of Node.js will be tested as long as they meet the [range](https://github.com/npm/node-semver#ranges) defined in [engines](https://docs.npmjs.com/cli/v8/configuring-npm/package-json#engines) in `package.json`.
-Node.js 16.x will be used for testing if engines are not defined.
+If engines are not defined, all of them will be tested (currently Node.js 22.x, 24.x and 26.x).
 
 To disable publishing of artifacts set `"private": true` in `package.json`.
 
@@ -466,7 +466,8 @@ Examples:
 
 Python tests will be run if a `pyproject.toml` file is found in the root of the repository and Poetry is used as a package manager.
 
-Multiple versions (`>=3.7, <3.11`) of Python will be tested as long as they meet the range in the `pyproject.toml` file.
+Multiple versions (`>=3.8, <3.12`) of Python will be tested as long as they meet the range in the `pyproject.toml` file.
+If none of them do, the latest Python 3 on the runner will be used.
 
 If your `pyproject.toml` file contains a `packages` property under `[tool.poetry]` tag, this package will also be deployed to [PyPI registry](https://pypi.org/) on master and [PyPI test registry](https://test.pypi.org/) on PRs.
 
@@ -482,8 +483,10 @@ When `rust_binaries` is set to `true`, Flowzone will also build release artifact
 
 ### GitHub
 
-Flowzone will look for any artifacts created with the name `gh-release-${{ github.event.pull_request.head.sha || github.event.head_commit.id }}` and
-upload all files found to a draft release matching the branch name. Custom flowzone actions can use this namespace for publishing extra artifacts.
+Flowzone will look for any artifacts uploaded in the same workflow run with a name starting with `gh-release-` and
+upload all files found to a draft release matching the branch name. Custom flowzone actions can use this namespace for publishing extra artifacts,
+with a unique suffix (eg. `gh-release-my-action`), as artifact names must be unique within a run and the files of all artifacts are merged into one directory.
+Avoid the names Flowzone uploads itself: `gh-release-sbom-npm`, `gh-release-sbom-python`, `gh-release-sbom-cargo` and `gh-release-<cargo target>` (one per `cargo_targets` entry).
 
 On finalizing the release, Flowzone will edit the release to make it final an add the commit information to the release
 notes.

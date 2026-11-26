@@ -2439,7 +2439,7 @@ jobs:
             return json;
 
       # check which past and current and future Node.js LTS releases meet the engine requirements
-      # if there are no engine requirements then the current LTS will be used
+      # if there are no engine requirements then all of them will be used
 
       - <<: *setupNode
         env:
