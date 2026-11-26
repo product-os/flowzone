@@ -3239,7 +3239,7 @@ jobs:
     <<: *rootWorkingDirectory
 
     permissions:
-      contents: read # Checkout versioned source and reset .github directory
+      contents: read # List .github/actions via the GitHub API
 
     outputs:
       custom_test: ${{ steps.custom.outputs.test }}
@@ -3253,12 +3253,6 @@ jobs:
       custom_finalize_matrix: ${{ steps.custom_finalize_matrix.outputs.json || inputs.custom_finalize_matrix }}
 
     steps:
-      - *decodePrivateKey
-      - *getCheckoutToken
-      - *checkoutVersionedCommit
-      # - *checkoutSubmodules # Submodules are not supported for custom actions
-      - *updateVersionedTagRef
-
       # FIXME: remove this handling of deprecated comma-separated values
       - id: custom_test_values
         if: contains(inputs.custom_test_matrix, '{') != true
@@ -3317,29 +3311,40 @@ jobs:
               "os": ${{ inputs.custom_runs_on || format('[{0}]', inputs.runs_on) }}
             }
 
+      # Read .github/actions of the versioned commit via the Git Database API instead of checking it out.
+      # outputs.sha is the tag object on versioned lanes, so prefer the commit itself.
+      # https://docs.github.com/en/rest/git/trees#get-a-tree
       - name: Check for custom actions
         id: custom
-        run: |
-          if [ -d .github/actions/test ]
-          then
-            echo "test=true" >> "${GITHUB_OUTPUT}"
-          fi
-          if [ -d .github/actions/publish ]
-          then
-            echo "publish=true" >> "${GITHUB_OUTPUT}"
-          fi
-          if [ -d .github/actions/finalize ]
-          then
-            echo "finalize=true" >> "${GITHUB_OUTPUT}"
-          fi
-          if [ -d .github/actions/clean ]
-          then
-            echo "clean=true" >> "${GITHUB_OUTPUT}"
-          fi
-          if [ -d .github/actions/always ]
-          then
-            echo "always=true" >> "${GITHUB_OUTPUT}"
-          fi
+        if: needs.versioned_source.outputs.sha
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          SHA: ${{ needs.versioned_source.outputs.commit_sha || needs.versioned_source.outputs.sha }}
+        with:
+          script: |
+            // Any failure to read the commit fails the job, rather than skipping custom actions.
+            const { data: commit } = await github.rest.git.getCommit({
+              ...context.repo,
+              commit_sha: process.env.SHA,
+            });
+            const subdirs = async (tree_sha) => {
+              const { data } = await github.rest.git.getTree({ ...context.repo, tree_sha });
+              return data.tree.filter((e) => e.type === 'tree');
+            };
+            let tree = commit.tree.sha;
+            for (const dir of ['.github', 'actions']) {
+              const entry = (await subdirs(tree)).find((e) => e.path === dir);
+              if (!entry) {
+                return; // No .github/actions directory: no custom actions.
+              }
+              tree = entry.sha;
+            }
+            const actions = (await subdirs(tree)).map((e) => e.path);
+            for (const name of ['test', 'publish', 'finalize', 'clean', 'always']) {
+              if (actions.includes(name)) {
+                core.setOutput(name, 'true');
+              }
+            }
 
   is_cloudformation:
     name: Is CloudFormation
