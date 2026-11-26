@@ -2068,9 +2068,7 @@ jobs:
       contents: read # Checkout versioned source
 
     steps:
-      - *decodePrivateKey
-      - *getCheckoutToken
-      - *checkoutVersionedCommit
+      - *checkoutVersionedCommitDefaultToken
       # - *checkoutSubmodules # actionlint does not need submodules
       - *updateVersionedTagRef
 
@@ -2114,8 +2112,7 @@ jobs:
 
     steps:
       - *decodePrivateKey
-      - *getCheckoutToken
-      - *checkoutVersionedCommit
+      - *checkoutVersionedCommitDefaultToken
       # - *checkoutSubmodules # octoscan does not need submodules
       - *updateVersionedTagRef
 
