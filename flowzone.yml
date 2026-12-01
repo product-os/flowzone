@@ -2400,7 +2400,7 @@ jobs:
       - <<: *setupNode
         env:
           # renovate: datasource=node-version depName=node-24 packageName=node-24.x
-          NODE_VERSION: 24.22.3
+          NODE_VERSION: 24.23.0
 
       - <<: *checkEngine
         id: check_engine_24
