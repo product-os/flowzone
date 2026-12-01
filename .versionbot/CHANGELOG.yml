@@ -1,4 +1,104 @@
 - commits:
+    - subject: "versioned_source: Clone blobless, submodules included"
+      hash: 84d01f1ec48450254d058ac62a4ca9e37e6dc71f
+      body: >
+        Versioning walks commits and tags and rarely reads old file contents,
+
+        yet the checkout downloaded every historical blob of the repository and
+
+        of every submodule, and actions/checkout cloned the submodules one at a
+
+        time. Repos with many releases pay for every past rewrite of their
+
+        changelogs.
+
+
+        Fetch with `filter: blob:none`, and clone submodules with the shared
+
+        checkoutSubmodules step, which already clones in parallel (--jobs=8),
+
+        passing `--filter=blob:none` through its new SUBMODULE_UPDATE_ARGS env
+
+        var. All commits, branches and tags are still fetched, so versionist,
+
+        the yocto meta-balena tag lookup and the .gitmodules branch check see
+
+        the same history.
+
+
+        Measured locally (not on a runner):
+
+        - balena-cli fetch: 8.1 s / 49 MB -> 2.0 s / 4.8 MB
+
+        - balena-raspberrypi submodules: 54.8 s / 492 MB -> 26.0 s / 194 MB
+
+
+        To stand in for actions/checkout here, the shared step now also fails
+
+        when `git submodule update` fails, and rewrites git@github.com:
+
+        submodule URLs to HTTPS as actions/checkout does, in every job that
+
+        uses it. `git submodule update --filter` needs git 2.36, newer than
+
+        some self-hosted runners have, so if the update fails with the extra
+
+        flags the step warns and retries once without them. Here the step runs
+
+        when the checked-out tree has a .gitmodules, as actions/checkout
+
+        recursed unconditionally, rather than on has_submodules, whose API
+
+        lookup treats an error as "no submodules".
+
+
+        One versionist path does read old file contents: versionist 8.1.3's
+
+        nested changelog fallback, for an "Update <upstream>" commit without
+
+        "from X to Y", runs `git log --oneline --submodule -U0 HEAD^1..HEAD`,
+
+        whose patches need the parent commit's blobs. A blobless clone fetches
+
+        them lazily, but the checkout keeps no credentials, so in a private repo
+
+        that fetch fails, git log prints nothing and the nested changelog entry
+
+        is silently left out. The versionist step therefore passes its
+
+        GITHUB_TOKEN to git as an `http.<server>/<owner>/.extraheader` through
+
+        the GIT_CONFIG_COUNT/KEY/VALUE environment variables, so lazy fetches
+
+        from the owner's repositories authenticate without writing the
+
+        credential anywhere. As a safeguard it also repeats the
+
+        git@github.com: to HTTPS rewrite there: submodules keep their
+
+        .gitmodules URL as origin, since the clone only received the rewrite as
+
+        a one-off `-c`, so a lazy fetch inside a submodule with an SSH URL would
+
+        otherwise go over SSH, for which the runner has no key. Versionist
+
+        itself never triggers one, as `git log --submodule` reads only submodule
+
+        commits, but a repo's custom versionist.conf.js might. The step already
+        has that token in its
+
+        environment on every lane, as do the versionist.conf.js and
+
+        `npm install --only=dev` it runs, so nothing new is exposed.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.54
+  title: ""
+  date: 2026-12-01T13:37:17.286Z
+- commits:
     - subject: Update dependency aws/aws-cli to v2.43.0
       hash: 5125435375d235dfafb4033ff695d53d8e3472ee
       body: |
