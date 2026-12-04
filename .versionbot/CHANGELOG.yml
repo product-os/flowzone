@@ -1,4 +1,42 @@
 - commits:
+    - subject: "cloudformation: Preserve special characters in stack parameters"
+      hash: d0e20b85430b8fd42b36a643a681e1d530014815
+      body: |
+        - Parameter values from secrets/vars containing `$` were truncated
+          (e.g. `foo$bar` became `foo`) because the step outputs were inlined
+          into later `run:` scripts via `${{ }}` and re-evaluated by bash, which
+          also allowed command substitution from secret/var values
+        - Substitute `$NAME`/`${NAME}` references with jq instead of sourcing a
+          generated .env file and running envsubst, which also broke on values
+          containing single quotes and exported every secret/var into the step
+        - Emit params/kvparams as JSON arrays and pass them to consuming steps
+          via `env:`, expanding them into bash arrays so each value is a single
+          argument
+        - Split parameters on the first `=` only so values may contain `=`
+
+        cloudformation: Fail on unsupported shell expressions in stack params
+
+        - Stack params were previously evaluated by bash in the change set
+          step, so forms like ${NAME:0:7} or $(cmd) were expanded; they would
+          now be passed to CloudFormation as literal text without warning
+        - Check params before substitution and fail the step, naming the
+          offending param keys, if any ${...}, $(...) or backtick expression
+          other than the supported references remains; checking before
+          substitution keeps secret/var values free to contain these characters
+        - Support ${NAME:-default} and ${NAME-default} with bash semantics
+        - Terminate the matrix debug line with a newline so the first error
+          annotation is recognised
+
+        Co-authored-by: Kyle Harding <kyle@balena.io>
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Anton Belodedenko
+      nested: []
+  version: 23.4.63
+  title: ""
+  date: 2026-12-04T20:59:23.862Z
+- commits:
     - subject: Update dependency aws/aws-cli to v2.43.3
       hash: adfc4abdba8de09a9c27682e84fcf0e89ed8f9c7
       body: |
