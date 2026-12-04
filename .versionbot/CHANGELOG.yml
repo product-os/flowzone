@@ -1,4 +1,32 @@
 - commits:
+    - subject: Skip file_list for PRs closed without merging
+      hash: 1a15ca0f2ce5e79dec8d8d301e7fa84b19f08c66
+      body: |
+        file_list ran on every event, including a PR closed without merging,
+        where its listings are never read: every job that reads them also needs
+        versioned_source, which skips those events. It cost a runner and an
+        API call, and could add a second failed job to a run that all_jobs
+        already fails by design ("Reject on closed pull requests").
+
+        Give it versioned_source's condition, so it skips the same events.
+        all_jobs only rejects failed and cancelled jobs, so the run's outcome
+        is unchanged.
+
+        Also add the unit test harness used by the other open PRs (node:test,
+        chai and `@actions/expressions`, run by `npm run test:unit` in a
+        separate `unit` job), with tests that evaluate the file_list and
+        versioned_source conditions for open, merged and closed PRs and a push,
+        and check that every job reading file_list's outputs also needs
+        versioned_source.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.67
+  title: ""
+  date: 2026-12-04T22:57:47.950Z
+- commits:
     - subject: Fix the pre-commit hook on systems where sh is dash
       hash: 87ced602cdb3ad99a5159ccdb6951da10bcaaa27
       body: >
