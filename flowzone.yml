@@ -1519,7 +1519,7 @@ jobs:
 
             // Get base tree SHA
             const parentSha = process.env.PARENT_COMMIT_SHA;
-            const baseTreeSha = execSync(`git show -s --format=%T "${parentSha}"`).toString().trim();
+            const baseTreeSha = execSync(`git rev-parse "${parentSha}^{tree}"`).toString().trim();
 
             // Create new tree
             const treeEntries = await createTreeEntries();
