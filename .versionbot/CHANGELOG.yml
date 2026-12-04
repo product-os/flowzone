@@ -1,4 +1,27 @@
 - commits:
+    - subject: "README: Correct stale Node, Python and release artifact docs"
+      hash: f6ce5530bcc11b1bbb156d98605990ad4436f5c3
+      body: |
+        The README still described defaults Flowzone no longer uses:
+        - Without `engines`, `is_npm` accepts every Node version it checks, so
+          22.x, 24.x and 26.x are all tested, not Node 16.x. The matching
+          comment in `is_npm` is corrected too.
+        - `is_python` tests Python 3.8 to 3.11 (`>=3.8, <3.12`), falling back to
+          the runner's latest Python 3 when none match, not `>=3.7, <3.11`.
+        - GitHub releases attach every artifact of the run whose name starts
+          with `gh-release-` (`pattern: gh-release-*`, merged into one
+          directory), not only one named `gh-release-<sha>`. The README now
+          lists the names Flowzone uploads itself, which custom actions must
+          avoid.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.68
+  title: ""
+  date: 2026-12-04T23:09:24.738Z
+- commits:
     - subject: Skip file_list for PRs closed without merging
       hash: 1a15ca0f2ce5e79dec8d8d301e7fa84b19f08c66
       body: |
