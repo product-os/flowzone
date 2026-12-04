@@ -6853,14 +6853,7 @@ jobs:
           SECRETS_CONTEXT: ${{ toJson(secrets) }}
           VARS_CONTEXT: ${{ toJson(vars) }}
         run: |
-          set -a
-
-          trap 'rm -f .env' EXIT
-
-          # shellcheck disable=SC2140
-          to_envs() { jq -r "to_entries[] | \"\(.key)="\'"\(.value)"\'"\""; }
-
-          printf "matrix: params='%s' tags='%s' caps='%s'" \
+          printf "matrix: params='%s' tags='%s' caps='%s'\n" \
             '${{ toJSON(matrix.params) }}' \
             '${{ toJSON(matrix.tags) }}' \
             '${{ toJSON(matrix.capabilities) }}'
@@ -6869,43 +6862,66 @@ jobs:
           stack="$(echo "${stacks}" | jq -r '.stacks[] | select(.name=="${{ matrix.stack }}")')"
           template_file="$(echo "${stack}" | jq -rc .template)"
           tags="$(echo "${stack}" | jq -rc .tags[] | paste -sd' ' -) github_pull_request=${{ github.event.pull_request.number }} github_sha=${{ github.event.pull_request.head.sha || github.event.head_commit.id }}"
-          params="$(echo "${stack}" | jq -c .params[] | paste -sd' ' - || echo '')"
-          kvparams="$(echo "${stack}" | jq -rc .params | jq -r 'map(split("=") as [$ParameterKey, $ParameterValue] | {$ParameterKey, $ParameterValue})[] | "ParameterKey=" + .ParameterKey + ",ParameterValue=" + .ParameterValue' | paste -sd' ' - || echo '')"
           caps="$(echo "${stack}" | jq -rc .capabilities[] | paste -sd' ' -)"
           ignore_lint="$(echo "${stack}" | jq -rc .ignore_lint)"
 
-          echo "${SECRETS_CONTEXT}" | to_envs > .env
-          echo "${VARS_CONTEXT}" | to_envs >> .env
-          source .env && rm -f .env
+          # Stack params support these references, resolved from the secrets/vars
+          # contexts (vars take precedence), then the step environment:
+          #   $NAME, ${NAME}      value, or empty if undefined
+          #   ${NAME:-default}    default if undefined or empty
+          #   ${NAME-default}     default if undefined
+          # (default must not contain $, } or `)
+          # Substituted values are never re-evaluated by the shell, so special
+          # characters (e.g. $, `, ', ", =, commas, spaces, newlines) are preserved as-is.
+          # shellcheck disable=SC2016
+          ref_re='\$\{(?<a>[A-Za-z_][A-Za-z0-9_]*)(?:(?<op>:?-)(?<d>[^}$`]*))?\}|\$(?<b>[A-Za-z_][A-Za-z0-9_]*)'
 
+          # Any other shell expression (e.g. ${NAME:0:7}, $(cmd), `cmd`) was previously
+          # evaluated by bash but is no longer supported, so fail rather than deploy
+          # the literal text. Checked before substitution so that secret/var values
+          # may contain these characters. Only param keys are logged.
+          unsupported="$(echo "${stack}" | jq -r --arg re "${ref_re}" '
+            (.params // [])[]
+            | select(gsub($re; "") | test("\\$[{(]|`"))
+            | split("=")[0]')"
+          if [[ -n "${unsupported}" ]]; then
+            while IFS= read -r key; do
+              echo "::error::stack '${{ matrix.stack }}' param '${key}' contains an unsupported shell expression; only \$NAME, \${NAME}, \${NAME:-default} and \${NAME-default} are substituted"
+            done <<<"${unsupported}"
+            exit 1
+          fi
+
+          params="$(echo "${stack}" | jq -c \
+            --arg re "${ref_re}" \
+            --argjson secrets "${SECRETS_CONTEXT}" \
+            --argjson vars "${VARS_CONTEXT}" '
+            ($secrets + $vars) as $ctx
+            | def lookup($n):
+                if ($ctx | has($n)) then $ctx[$n]
+                elif ($ENV | has($n)) then $ENV[$n]
+                else null end;
+            def subst: gsub($re;
+                lookup(.a // .b) as $v
+                | if .op == ":-" and ($v == null or $v == "") then (.d // "")
+                  elif .op == "-" and $v == null then (.d // "")
+                  else ($v // "") end
+                | tostring);
+            [(.params // [])[] | subst]')"
+
+          # split on the first "=" only, so values may contain "="
+          kvparams="$(echo "${params}" | jq -c \
+            'map(index("=") as $i | {ParameterKey: .[:$i], ParameterValue: .[$i+1:]})')"
+
+          # outputs are compact JSON arrays (single line); consumers must read them
+          # via env and expand into bash arrays, never inline them into scripts
           {
             echo "stack_name=${{ matrix.stack }}" ;
             echo "template_file=${template_file}" ;
             echo "tags=${tags}" ;
             echo "ignore_lint=${ignore_lint}" ;
+            echo "params=${params}" ;
+            echo "kvparams=${kvparams}" ;
           } >> "${GITHUB_OUTPUT}"
-
-          if [[ -n "$params" ]]; then
-            EOF="$(openssl rand -hex 16)"
-            params="$(echo "${params}" | envsubst)"
-            {
-              echo "params<<$EOF" ;
-              # shellcheck disable=SC2086
-              echo --parameter-overrides ${params} ;
-              echo "$EOF" ;
-            } >> "${GITHUB_OUTPUT}"
-          fi
-
-          if [[ -n "$kvparams" ]]; then
-            EOF="$(openssl rand -hex 16)"
-            kvparams="$(echo "${kvparams}" | envsubst)"
-            {
-              echo "kvparams<<$EOF" ;
-              # shellcheck disable=SC2086
-              echo --parameters ${kvparams} ;
-              echo "$EOF" ;
-            } >> "${GITHUB_OUTPUT}"
-          fi
 
           echo "caps=${caps}" >> "${GITHUB_OUTPUT}"
       - name: Get runner OS release
@@ -7005,10 +7021,17 @@ jobs:
             --output-template-file 'package/${{ steps.shared.outputs.template_file }}'
       - name: Estimate costs
         continue-on-error: true
+        env:
+          KVPARAMS: ${{ steps.shared.outputs.kvparams }}
         run: |
+          extra=()
+          if [[ -n "${KVPARAMS}" ]] && [[ "${KVPARAMS}" != '[]' ]]; then
+              extra=(--parameters "${KVPARAMS}")
+          fi
+
           aws cloudformation estimate-template-cost \
             --template-body 'file://package/${{ steps.shared.outputs.template_file }}' \
-            ${{ steps.shared.outputs.kvparams || '' }}
+            "${extra[@]}"
       - name: Delete existing change set
         continue-on-error: true
         run: |
@@ -7028,8 +7051,21 @@ jobs:
           done
       - name: Generate change set
         id: change_set
+        env:
+          PARAMS: ${{ steps.shared.outputs.params }}
         run: |
           source '${{ steps.functions.outputs.with_backoff }}'
+
+          # NUL-delimited so values containing newlines survive intact
+          params=()
+          while IFS= read -r -d '' param; do
+              params+=("${param}")
+          done < <(echo "${PARAMS:-[]}" | jq -j '.[] | . + "\u0000"')
+
+          extra=()
+          if [[ ${#params[@]} -gt 0 ]]; then
+              extra=(--parameter-overrides "${params[@]}")
+          fi
 
           result="$(with_backoff aws cloudformation deploy \
             --stack-name '${{ steps.shared.outputs.stack_name }}' \
@@ -7039,7 +7075,7 @@ jobs:
             --tags ${{ steps.shared.outputs.tags }} \
             --no-fail-on-empty-changeset \
             --no-execute-changeset \
-            ${{ steps.shared.outputs.params || '' }})"
+            "${extra[@]}")"
 
           if ! [[ "$result" =~ 'No changes to deploy' ]]; then
               cmd="${result#*:}"
