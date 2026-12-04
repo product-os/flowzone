@@ -1,4 +1,23 @@
 - commits:
+    - subject: "versioned_source: Read the parent tree without rename detection"
+      hash: e32f0bba31611fcdcac84be0dbc20ec607a73867
+      body: >
+        - `git show -s --format=%T` still runs rename detection on a commit that
+          renames a file, merge or not, which reads blob contents
+        - Since the checkout became blobless, those blobs are fetched lazily,
+          which fails in a private repo as the checkout keeps no credentials
+        - `git rev-parse <sha>^{tree}` reads the same tree from the commit
+        object
+          alone
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Christina Ying Wang
+      nested: []
+  version: 23.4.57
+  title: ""
+  date: 2026-12-04T00:01:56.565Z
+- commits:
     - subject: Update actions/setup-node action to v7.2.0
       hash: b8ac93fe22b2299fa7146cba7f8cf9160baed483
       body: |
