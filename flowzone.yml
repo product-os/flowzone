@@ -2284,7 +2284,10 @@ jobs:
             }
 
             // Everything but subdirectories, as the Contents API lists files
-            // (it reports symlinks and submodules as files too).
+            // (it reports symlinks and submodules as files too). The tree lists
+            // symlinks as `blob` entries with mode 120000, and submodules as `commit`
+            // entries, so both are kept: e.g. the self-test's tests/README.md is a
+            // symlink to the root README.md.
             return data.tree
               .filter(item => item.type !== 'tree')
               .map(item => item.path);
@@ -2317,7 +2320,10 @@ jobs:
             }
 
             // Everything but subdirectories, as the Contents API lists files
-            // (it reports symlinks and submodules as files too).
+            // (it reports symlinks and submodules as files too). The tree lists
+            // symlinks as `blob` entries with mode 120000, and submodules as `commit`
+            // entries, so both are kept: e.g. the self-test's tests/README.md is a
+            // symlink to the root README.md.
             return data.tree
               .filter(item => item.type !== 'tree')
               .map(item => item.path);
