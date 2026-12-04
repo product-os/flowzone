@@ -2239,6 +2239,10 @@ jobs:
     # Run this early in the workflow, as soon as we've validated event types
     needs:
       - event_types
+    # Skip unmerged closed PRs, like versioned_source, which every job that reads
+    # these listings needs.
+    if: |
+      github.event.action != 'closed' || github.event.pull_request.merged == true
 
     permissions:
       contents: read # Used to list files in repo via GH API
