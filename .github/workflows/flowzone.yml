@@ -1436,6 +1436,8 @@ jobs:
     timeout-minutes: 5
     needs:
       - event_types
+    if: |
+      github.event.action != 'closed' || github.event.pull_request.merged == true
     permissions:
       contents: read
     env:
