@@ -1,4 +1,29 @@
 - commits:
+    - subject: Fix the pre-commit hook on systems where sh is dash
+      hash: 87ced602cdb3ad99a5159ccdb6951da10bcaaa27
+      body: >
+        husky runs hooks with `sh -e`. On Debian and Ubuntu (including WSL) sh
+        is
+
+        dash, which parses `command -v pre-commit &> /dev/null` as running the
+
+        command in the background followed by a bare redirection. The condition
+
+        was therefore always true, and when pre-commit is not installed the hook
+
+        failed with "pre-commit: not found", blocking every commit.
+
+
+        Use the POSIX redirection.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.66
+  title: ""
+  date: 2026-12-04T22:51:28.128Z
+- commits:
     - subject: Check out husky hooks with LF line endings
       hash: d52d24bde83823969d0e0344c6a7992bf17974a7
       body: |
