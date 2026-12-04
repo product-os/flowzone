@@ -1,4 +1,75 @@
 - commits:
+    - subject: Document that file_list keeps symlinks
+      hash: 89c538aa3d8e9b735938fa7d98bb40f7b0c24db5
+      body: |
+        The Contents API can return `type: symlink` when a symlink's own path
+        is requested, so filtering a directory listing on `file` looks as if it
+        drops symlinked manifests. It doesn't: directory listings report
+        symlinks (and submodules) as `file`. Say so next to both filters, with
+        the self-test's tests/README.md, a symlink to the root README.md, as
+        the example.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+    - subject: Add unit tests for the is_python and is_cargo conditions
+      hash: 959f219aa23175c45df48a94a3f9c73ec85e26ad
+      body: |
+        Evaluate the two jobs' `if:` with GitHub's own expression evaluator
+        (`@actions/expressions`, from actions/languageservices) against sample
+        file_list outputs and events. Each runs only with its manifest, matched
+        by whole name, and skips a PR closed without merging; is_cargo also
+        skips without cargo_targets. On master neither job checks for its
+        manifest, so the skip cases fail.
+
+        Flowzone had no unit tests, so this adds the harness: node:test with
+        chai, run by `npm run test:unit` and by a new unit job in the Tests
+        workflow. test/workflow.mjs loads the generated workflow and runs a
+        github-script step's script the way actions/github-script does.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+    - subject: Skip is_python and is_cargo for projects without their manifest
+      hash: 63a3deea813145fad34e2e01c725ed58c91cc2ad
+      body: >
+        is_python had no condition and is_cargo only checked cargo_targets,
+        which
+
+        has a non-empty default, so both ran for every project: a runner, a
+
+        checkout of the versioned commit (with submodules) and tool setup, only
+
+        to find no pyproject.toml or Cargo.toml.
+
+
+        Gate them on file_list, as is_npm, is_docker and is_cloudformation
+
+        already are, matching whole names in its JSON list (so that, say,
+
+        pyproject.toml.bak does not count). Every dependent job requires an
+
+        output of these jobs to be 'true', so a skipped job behaves the same as
+
+        one that found nothing.
+
+
+        Also give them is_npm's exclusion of closed, unmerged PRs, for
+
+        consistency. versioned_source already skips those events, so this
+
+        changes nothing at run time.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.61
+  title: ""
+  date: 2026-12-04T18:41:19.482Z
+- commits:
     - subject: Update registry:3.1.3 Docker digest to 29172d0
       hash: f36cc5dfc9245fb14c961d6c1d143731d0a2292e
       body: |
