@@ -1,4 +1,20 @@
 - commits:
+    - subject: Check out husky hooks with LF line endings
+      hash: d52d24bde83823969d0e0344c6a7992bf17974a7
+      body: |
+        Nothing forced LF for `.husky/*`, so a Windows checkout with
+        `core.autocrlf=true` wrote the pre-commit hook with CRLF, and `sh` then
+        failed on the `\r` in every line. Hooks are now always checked out with
+        LF. The committed hook is already LF, so no file content changes.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.65
+  title: ""
+  date: 2026-12-04T22:41:38.136Z
+- commits:
     - subject: Emit `::error::` annotations when the runner release is unknown
       hash: 6c4aa1b920e741beb507b71423b444084d53f589
       body: |
