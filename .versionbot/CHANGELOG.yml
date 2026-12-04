@@ -1,4 +1,20 @@
 - commits:
+    - subject: Emit `::error::` annotations when the runner release is unknown
+      hash: 6c4aa1b920e741beb507b71423b444084d53f589
+      body: |
+        The "Get runner OS release" step printed `:error:...`, which isn't a
+        workflow command, so its errors appeared only as plain log lines. They
+        now use `::error::` and show up as annotations on the run. The step
+        still fails the same way.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.64
+  title: ""
+  date: 2026-12-04T22:31:12.792Z
+- commits:
     - subject: "cloudformation: Preserve special characters in stack parameters"
       hash: d0e20b85430b8fd42b36a643a681e1d530014815
       body: |
