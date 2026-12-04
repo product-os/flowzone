@@ -1462,6 +1462,9 @@ jobs:
               ref: process.env.REF
             });
 
+            // Directory listings report symlinks (and submodules) as `file` too, so a
+            // symlinked manifest is kept: e.g. the self-test's tests/README.md is a
+            // symlink to the root README.md.
             return data
               .filter(item => item.type === 'file')
               .map(item => item.name);
@@ -1483,6 +1486,9 @@ jobs:
               path: process.env.WORKING_DIRECTORY.startsWith('./') ? process.env.WORKING_DIRECTORY.slice(2) : process.env.WORKING_DIRECTORY
             });
 
+            // Directory listings report symlinks (and submodules) as `file` too, so a
+            // symlinked manifest is kept: e.g. the self-test's tests/README.md is a
+            // symlink to the root README.md.
             return data
               .filter(item => item.type === 'file')
               .map(item => item.name);
@@ -2173,7 +2179,14 @@ jobs:
     runs-on: ${{ fromJSON(inputs.runs_on) }}
     timeout-minutes: ${{ fromJSON(inputs.jobs_timeout_minutes) }}
     needs:
+      - file_list
       - versioned_source
+    if: |
+      contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'pyproject.toml') &&
+      (
+        github.event.action != 'closed' ||
+        github.event.pull_request.merged == true
+      )
     defaults:
       run:
         working-directory: ${{ inputs.working_directory }}
@@ -2360,8 +2373,15 @@ jobs:
     runs-on: ${{ fromJSON(inputs.runs_on) }}
     timeout-minutes: ${{ fromJSON(inputs.jobs_timeout_minutes) }}
     needs:
+      - file_list
       - versioned_source
-    if: inputs.cargo_targets != ''
+    if: |
+      inputs.cargo_targets != '' &&
+      contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'Cargo.toml') &&
+      (
+        github.event.action != 'closed' ||
+        github.event.pull_request.merged == true
+      )
     defaults:
       run:
         working-directory: ${{ inputs.working_directory }}

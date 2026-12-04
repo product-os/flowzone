@@ -70,3 +70,21 @@ jobs:
           "environment": ["test"]
         }
       release_notes: true
+
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    # Nothing to test when a PR is closed
+    if: github.event.action != 'closed'
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run test:unit
