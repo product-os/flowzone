@@ -2275,6 +2275,9 @@ jobs:
               ref: process.env.REF
             });
 
+            // Directory listings report symlinks (and submodules) as `file` too, so a
+            // symlinked manifest is kept: e.g. the self-test's tests/README.md is a
+            // symlink to the root README.md.
             return data
               .filter(item => item.type === 'file')
               .map(item => item.name);
@@ -2303,6 +2306,9 @@ jobs:
               path: process.env.WORKING_DIRECTORY.startsWith('./') ? process.env.WORKING_DIRECTORY.slice(2) : process.env.WORKING_DIRECTORY
             });
 
+            // Directory listings report symlinks (and submodules) as `file` too, so a
+            // symlinked manifest is kept: e.g. the self-test's tests/README.md is a
+            // symlink to the root README.md.
             return data
               .filter(item => item.type === 'file')
               .map(item => item.name);
