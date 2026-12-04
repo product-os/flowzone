@@ -1,4 +1,33 @@
 - commits:
+    - subject: Add a unit test for `with_backoff`'s attempt count
+      hash: 625353805f7ab9b40e8a476b8a576b4c7a144f7b
+      body: |
+        Run the "Convenience functions" step from the generated workflow and
+        call the `with_backoff` it writes with a command that always fails,
+        with sleep stubbed out. It must try ATTEMPTS times, including 10 or
+        more, where master stops after 2 tries.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+    - subject: Compare retry attempts numerically in with_backoff
+      hash: 2401ab9162beabddc878bddd0de33166209cc17a
+      body: |
+        `[[ $attempt < $max_attempts ]]` compares strings, so with ATTEMPTS of
+        10 or more the loop stopped after two tries ("2" < "12" is false). The
+        CloudFormation jobs set ATTEMPTS=5, so this has not bitten yet.
+
+        Use an arithmetic comparison.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.69
+  title: ""
+  date: 2026-12-04T23:48:54.688Z
+- commits:
     - subject: "README: Correct stale Node, Python and release artifact docs"
       hash: f6ce5530bcc11b1bbb156d98605990ad4436f5c3
       body: |
