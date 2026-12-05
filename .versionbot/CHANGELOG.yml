@@ -1,4 +1,38 @@
 - commits:
+    - subject: Add a unit test for artifact names in matrix jobs
+      hash: 5dff022f6f55946623d3638e69e7b5c8d4b37008
+      body: |
+        upload-artifact refuses a name another job of the run has already
+        uploaded. Check the generated workflow: every artifact a matrix job
+        uploads is named after each matrix dimension, unless the step's `if:`
+        limits the upload to one value of that dimension (as npm_test does for
+        the highest Node.js version). Matrices built by an expression are not
+        checked. On master cargo_publish's names miss the package.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+    - subject: Name Rust binary artifacts per package and target
+      hash: 40e2207bb011385b17c353ebf64b4d819898a00b
+      body: |
+        cargo_publish runs a matrix of target x package, but every job uploaded
+        its tarball as gh-release-<target>. With more than one binary, the jobs
+        for the same target collided: upload-artifact refuses an existing name
+        (overwrite defaults to false), so all but the first failed.
+
+        Include the package in the artifact name. github_publish and
+        github_finalize download gh-release-* with merge-multiple, so they pick
+        up the new names unchanged.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.70
+  title: ""
+  date: 2026-12-05T00:06:19.935Z
+- commits:
     - subject: Add a unit test for `with_backoff`'s attempt count
       hash: 625353805f7ab9b40e8a476b8a576b4c7a144f7b
       body: |
