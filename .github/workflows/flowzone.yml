@@ -1566,7 +1566,7 @@ jobs:
         id: project-root
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         env:
-          REF: ${{ github.event.pull_request.head.sha || github.sha }}
+          REF: ${{ (github.event.pull_request.state == 'open' && github.event.pull_request.head.sha) || github.sha }}
         with:
           github-token: ${{ github.token }}
           result-encoding: json
@@ -1593,7 +1593,7 @@ jobs:
         if: inputs.working_directory && inputs.working_directory != '.'
         env:
           WORKING_DIRECTORY: ${{ inputs.working_directory }}
-          REF: ${{ github.event.pull_request.head.sha || github.sha }}
+          REF: ${{ (github.event.pull_request.state == 'open' && github.event.pull_request.head.sha) || github.sha }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         with:
           github-token: ${{ github.token }}

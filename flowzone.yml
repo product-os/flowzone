@@ -2377,9 +2377,10 @@ jobs:
         id: project-root
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         env:
-          # Use the tip of the pull request branch for pull request (target) events.
-          # Use the event sha for other events.
-          REF: ${{ github.event.pull_request.head.sha || github.sha }}
+          # List the commit versioned_source checks out: the tip of the pull request
+          # branch for open PRs, and the event sha otherwise (for a merged PR, the
+          # commit it landed as).
+          REF: ${{ (github.event.pull_request.state == 'open' && github.event.pull_request.head.sha) || github.sha }}
         with:
           github-token: ${{ github.token }}
           result-encoding: json
@@ -2410,9 +2411,10 @@ jobs:
         if: inputs.working_directory && inputs.working_directory != '.'
         env:
           WORKING_DIRECTORY: ${{ inputs.working_directory }}
-          # Use the tip of the pull request branch for pull request (target) events.
-          # Use the event sha for other events.
-          REF: ${{ github.event.pull_request.head.sha || github.sha }}
+          # List the commit versioned_source checks out: the tip of the pull request
+          # branch for open PRs, and the event sha otherwise (for a merged PR, the
+          # commit it landed as).
+          REF: ${{ (github.event.pull_request.state == 'open' && github.event.pull_request.head.sha) || github.sha }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           github-token: ${{ github.token }}
