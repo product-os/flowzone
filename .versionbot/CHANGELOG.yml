@@ -1,4 +1,39 @@
 - commits:
+    - subject: Add unit tests for `with_backoff`'s sleeps and errexit
+      hash: 919405a52d90a02e20d690eaaed55a523c52fe4d
+      body: |
+        Run the "Convenience functions" step from the generated workflow and
+        call the `with_backoff` it writes, recording sleeps instead of
+        sleeping. It must sleep with a doubling timeout between attempts only,
+        not after the last attempt or an immediate success, and leave the
+        caller's errexit on or off as it was. Once the attempts are used up, a
+        caller without errexit must carry on with the command's exit status,
+        and a caller with errexit must exit. On master the final sleep and the
+        errexit-off cases fail.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+    - subject: "`with_backoff`: Skip the final sleep and keep the caller's errexit"
+      hash: 06fd6cd38549825b9a20413dae90dff52209d5cc
+      body: |
+        `with_backoff` slept after the last failed attempt before giving up,
+        which only delayed the failure (48 s in `cloudformation_test` with
+        `ATTEMPTS=5` and `TIMEOUT=3`, 8 s with the defaults). It also ran
+        `set -e` on return, enabling errexit in callers that had it off.
+
+        It now stops without sleeping once the attempts are used up, and only
+        re-enables errexit if it was on when the function was called.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.80
+  title: ""
+  date: 2026-12-07T16:51:28.957Z
+- commits:
     - subject: List the commit versioned_source checks out in file_list
       hash: 8bdb9cc80c11ef13861689244d7a0da528577210
       body: |
