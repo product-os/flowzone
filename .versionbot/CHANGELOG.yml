@@ -1,4 +1,38 @@
 - commits:
+    - subject: Document how file_list's tree listing keeps symlinks
+      hash: 291c9bd09b667b1563364bbfeaf36f7a9711f7a4
+      body: |
+        The Git Trees API lists a symlink as a `blob` entry with mode 120000
+        and a submodule as a `commit` entry, so filtering out only `tree`
+        entries keeps both, as the Contents API's `file` type did. Say so next
+        to both filters, with the self-test's tests/README.md, a symlink to the
+        root README.md, as the example.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+    - subject: List files with the Git Trees API to avoid a 1,000-entry cap
+      hash: 137c802f9c4665c02f05d28137cdf6e3f4090f12
+      body: |
+        file_list used the Contents API, which lists at most 1,000 entries of a
+        directory, so in a larger project root or working directory manifests
+        past that point were missed and their jobs skipped.
+
+        List the commit's tree (or the working directory's subtree) with the
+        Git Trees API instead, which has no such cap for a single directory.
+        Keep every entry that is not a subdirectory, as the Contents API's
+        `file` type includes symlinks and submodules, so the outputs stay the
+        same, in the same order. Warn if the tree is ever truncated.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.74
+  title: ""
+  date: 2026-12-07T14:58:44.607Z
+- commits:
     - subject: Update product-os/setup-awscli-action action to v0.0.39
       hash: 5ba515561c976bd0cadd2293e8ee8ff49bc20c3b
       body: |
