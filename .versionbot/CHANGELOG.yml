@@ -1,4 +1,20 @@
 - commits:
+    - subject: "Tests: Restore the env and cwd when `runGithubScript` cannot start"
+      hash: 1e716bd7361d67e9422a78cadf1186891ccd9d61
+      body: |
+        `runGithubScript` swapped `process.env` and changed directory before its
+        `try`, so if `process.chdir` threw (a `cwd` that does not exist), the
+        `finally` never ran and every later test in the file saw the injected
+        env. Make both changes inside the `try`.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.78
+  title: ""
+  date: 2026-12-07T15:30:52.713Z
+- commits:
     - subject: Add unit tests for the lint jobs' checkout token
       hash: d13c75bf6835bc38bb54127a6d260e602d0f1aea
       body: |
