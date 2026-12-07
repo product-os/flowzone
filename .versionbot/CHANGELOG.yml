@@ -1,4 +1,54 @@
 - commits:
+    - subject: Add unit tests for the jobs that skip checkouts
+      hash: 2eec9e6ad38584648acf7269e4d260842718a8ef
+      body: |
+        Check the generated workflow: is_balena, github_publish and
+        github_finalize do not check out the source and need no repository
+        permissions, and is_npm, is_python, is_cargo and docker_finalize check
+        out with the job's own token, without submodules or the app token,
+        decoding the private key only if a step uses it. On master all of them
+        clone submodules with the app token.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+    - subject: Skip checkouts and submodule clones that jobs do not use
+      hash: e7c84565eddcf51fc51b2893739497eaf80a75f0
+      body: |
+        Several jobs checked out the versioned commit with all of its submodules
+        without reading the working tree, or read a single root file:
+
+        - is_balena only parses the balena_slugs input.
+        - github_publish and github_finalize only call the GitHub API, via gh
+          (with GH_REPO set) and action-gh-release.
+        - is_npm, is_python and is_cargo read package.json, pyproject.toml or
+          Cargo.toml in the working directory.
+        - docker_finalize reads README.md for the Docker Hub description.
+
+        Drop the checkout from the first group and the submodule clone from the
+        second. For repositories with large submodules this was a full clone of
+        every submodule per job; balena-raspberrypi's take 55 s and 492 MB.
+
+        The second group also minted an org-wide app token, only so that
+        private submodules could be cloned, when the repository has submodules.
+        Check out with the job's own GITHUB_TOKEN instead, which can read the
+        repository (these jobs keep `contents: read`), and drop the private key
+        decoding that only fed that token. Not FLOWZONE_TOKEN, which these jobs
+        used for repositories without submodules: it may have a much wider
+        scope.
+
+        The jobs that no longer check out also no longer need `contents: read`
+        or a working directory, matching github_clean.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.75
+  title: ""
+  date: 2026-12-07T15:07:40.343Z
+- commits:
     - subject: Document how file_list's tree listing keeps symlinks
       hash: 291c9bd09b667b1563364bbfeaf36f7a9711f7a4
       body: |
