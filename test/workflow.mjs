@@ -31,9 +31,9 @@ export const runGithubScript = async (
 ) => {
 	const savedEnv = process.env;
 	const savedCwd = process.cwd();
-	process.env = { ...savedEnv, ...env };
-	process.chdir(cwd);
 	try {
+		process.env = { ...savedEnv, ...env };
+		process.chdir(cwd);
 		return await new AsyncFunction(
 			"require",
 			"github",
