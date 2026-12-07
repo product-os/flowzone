@@ -828,6 +828,7 @@
       function with_backoff() {
           local max_attempts=\${ATTEMPTS-3}
           local timeout=\${TIMEOUT-2}
+          local errexit=\${-//[^e]/}
           local attempt=0
           local exitCode=0
           set +e
@@ -835,13 +836,15 @@
               "\$@"
               exitCode=\$?
               [[ \$exitCode == 0 ]] && break
+              attempt=\$(( attempt + 1 ))
+              (( attempt < max_attempts )) || break
               echo "Failure! Retrying in \$timeout.." 1>&2
               sleep "\$timeout"
-              attempt=\$(( attempt + 1 ))
               timeout=\$(( timeout * 2 ))
           done
           [[ \$exitCode != 0 ]] && echo "You've failed me for the last time! (\$*)" 1>&2
-          set -e
+          # Restore the caller's errexit
+          [[ -n \$errexit ]] && set -e
           return \$exitCode
       }
       $EOF
