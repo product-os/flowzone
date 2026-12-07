@@ -1,4 +1,102 @@
 - commits:
+    - subject: Add unit tests for the versioned reference updates
+      hash: 00147d66e048d070eddd7c79c5b67718a1174e5f
+      body: |
+        Run versioned_source's commit, reference and tag steps, taken from the
+        generated workflow, against an in-memory mock of GitHub's git database
+        API, for a merged PR. They cover a first run, a failed tag object
+        creation (the branch must not move), re-runs after a failed tag ref
+        creation and after a full release, and a base branch that moved: by
+        another merge, by a later merge after a release or after a failed tag,
+        or to a commit that only looks like this run's. On master the re-run
+        and moved-branch cases fail.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+    - subject: Do not force-update the base branch with the versioned commit
+      hash: f126ffddffaa145f69a980405f9703d1321c6ffa
+      body: >
+        The versioned commit's parent is the merge commit the run started from,
+
+        and the base branch was updated to it with force: true. If the branch
+
+        moved in the meantime, the forced update rewound it and dropped whatever
+
+        had landed:
+
+
+        - PR B merges while PR A's run is still versioning. A's run moves master
+          to A's versioned commit and merge B disappears from master. B's run
+          usually restores it, but then fails to create a version tag that A's
+          run already created, so B is never finalized. If B's run fails before
+          its own ref update, B's changes stay missing from master.
+        - Re-running a failed versioned_source after later merges rewinds master
+          past all of them.
+
+        Update without force. A run whose branch moved now fails at the ref
+        update
+
+        with an explanation, leaving the branch alone. The next run that
+        versions
+
+        the branch includes its changes: normally the run for the commit that
+
+        moved it, or after a direct push, the next merge. If the version's tag
+
+        already exists (a "Re-run all jobs" of a completed run after a later
+
+        merge), the explanation says the version was already released and
+
+        points to "Re-run failed jobs" instead.
+
+
+        A re-run builds a new versioned commit, which is not a fast-forward of
+
+        the one an earlier attempt already pushed (its tree differs too, as
+
+        versionist writes timestamps into the changelog and package.json). So
+
+        when the update is rejected and the branch head is that earlier commit
+
+        (its only parent is the run's merge commit, its subject is this run's
+
+        version tag, and it has the `Flowzone-version-commit` trailer), the run
+
+        now uses it: a second tag object is created for the commit on the
+
+        branch, and the job's commit_sha output names it. The tag object for the
+
+        run's own commit is still created before the ref update, so a failure
+
+        there still leaves the branch alone.
+
+        Creating the tag ref likewise accepts an existing annotated tag of the
+
+        same name for the same commit, and the job's sha and tag_sha outputs
+
+        then name that tag.
+
+
+        So re-running versioned_source after tag creation failed, or re-running
+
+        all jobs after a successful run, completes as long as the branch has not
+
+        moved on since. With force, the former worked, and the latter moved the
+
+        branch to the new commit and then failed on the existing tag, leaving
+
+        the tag on the old commit.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.76
+  title: ""
+  date: 2026-12-07T15:15:33.500Z
+- commits:
     - subject: Add unit tests for the jobs that skip checkouts
       hash: 2eec9e6ad38584648acf7269e4d260842718a8ef
       body: |
