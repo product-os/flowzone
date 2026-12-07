@@ -1,4 +1,37 @@
 - commits:
+    - subject: Add unit tests for the lint jobs' checkout token
+      hash: d13c75bf6835bc38bb54127a6d260e602d0f1aea
+      body: |
+        Check the generated workflow: actionlint and octoscan do not clone
+        submodules, mint no app token, check out with the job's own token, and
+        decode the private key only if a step uses it. On master both jobs mint
+        the app token.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+    - subject: Check out without the submodule app token in lint jobs
+      hash: 0a709d13d36e756f69423e76bbe7f2287b39a650
+      body: |
+        actionlint and octoscan never clone submodules, but when the repository
+        has submodules they still minted an org-wide app token, meant for
+        cloning private submodules, and used it for the checkout.
+
+        Check out with the job's own GITHUB_TOKEN instead, which can read the
+        repository (both jobs have `contents: read`). Not FLOWZONE_TOKEN, which
+        both jobs used for repositories without submodules: it may have a much
+        wider scope. actionlint also no longer decodes the app private key,
+        which only fed the app token.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.77
+  title: ""
+  date: 2026-12-07T15:23:08.688Z
+- commits:
     - subject: Add unit tests for the versioned reference updates
       hash: 00147d66e048d070eddd7c79c5b67718a1174e5f
       body: |
