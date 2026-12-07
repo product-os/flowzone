@@ -1,4 +1,33 @@
 - commits:
+    - subject: List the commit versioned_source checks out in file_list
+      hash: 8bdb9cc80c11ef13861689244d7a0da528577210
+      body: |
+        file_list listed the PR head for every pull request event, but on a
+        merged PR versioned_source checks out the event sha (the commit the PR
+        landed as), which every gated job then builds on. When a PR is merged
+        without being up to date with its base, the two trees differ, so a
+        manifest the base gained after the branch point was missed and its
+        jobs (finalize included) were skipped.
+
+        Use the same split as versioned_source's checkout: the PR head for open
+        PRs, and the event sha otherwise. Open PRs and pushes list the same
+        commit as before. A PR closed without merging now lists the event sha,
+        but versioned_source and every job gated on file_list skip those
+        events, and all_jobs already fails them by design.
+
+        Also add the unit test harness used by the other open PRs (node:test,
+        chai and `@actions/expressions`, run by `npm run test:unit` in a
+        separate `unit` job), with a test that evaluates both refs for an open
+        PR, a merged PR and a push.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.79
+  title: ""
+  date: 2026-12-07T15:54:25.879Z
+- commits:
     - subject: "Tests: Restore the env and cwd when `runGithubScript` cannot start"
       hash: 1e716bd7361d67e9422a78cadf1186891ccd9d61
       body: |
