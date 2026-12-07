@@ -1,4 +1,64 @@
 - commits:
+    - subject: Add unit tests for the versioned commit's tree entries
+      hash: ae1edddd8313cbcee64b68c7b8b6ef40d087ed61
+      body: |
+        Run versioned_source's "Create blobs and tree objects" step in a
+        scratch repository with a mocked GitHub API, after the changes a
+        versionist run with custom hooks can make: exec bits added and removed,
+        symlinks changed or replaced by files, binary content, deletions, a
+        directory replaced by a file, non-ASCII and glob-like names, CRLF in a
+        text file, and an untouched legacy CRLF file. The tree entries must
+        match what `git add -A` stages, also in a blobless clone with lazy
+        fetches disabled. On master the step throws on the non-ASCII path.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+    - subject: Build the versioned commit from what `git add -A` stages
+      hash: e3edfff5fcdd4f77c553893c1dc8c014d67f49f7
+      body: |
+        versioned_source builds the versioned commit through the API from the
+        files versionist changed, but the "Create blobs and tree objects" step:
+
+        - gave every entry mode 100644, so a versioned executable (a release
+          script carrying the version, say) lost its executable bit, and a
+          changed symlink became a regular file holding its target's contents
+        - read files as UTF-8 and re-encoded them, mangling non-UTF-8 bytes
+        - skipped .gitattributes filters, so a text file written with CRLF was
+          committed with CRLF where git would store LF
+        - threw on a deleted file (ENOENT), a dangling symlink, a directory
+          replaced by a file (ENOTDIR), and any path that git quotes in
+          `--name-only` output, such as one with non-ASCII characters
+
+        Stage the changes with `git add -A`, list them with `git diff-index
+        --cached -z` against the parent commit, and upload each staged blob as
+        `git cat-file` returns it, with the mode git staged. Deletions use the
+        mode the parent records and a null sha, and submodule pointers are
+        skipped. So is a file git only re-normalises, such as one committed
+        with CRLF before an eol rule covered it, which shows as modified after
+        a fresh checkout: it is left out while its raw bytes still match the
+        parent's blob, so the versioned commit does not rewrite it. The staged
+        blobs are written locally by `git add`, and the comparison hashes the
+        working tree, so this needs no old blobs from a blobless clone.
+
+        Tested by running the generated step in a scratch repository with a
+        mocked API and comparing its tree entries with `git add -A`, including
+        a name like `[x].sh`, a symlink replaced by a regular file, execute bits
+        added and removed, a non-UTF-8 symlink target, a CRLF text file, a
+        directory replaced by a file and a CRLF file under a later eol rule,
+        also in a blobless clone with lazy fetches disabled. The old step threw
+        outright, and without the cases it cannot handle at all it produced 5
+        wrong entries out of 12; the new one matches on all 18.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.81
+  title: ""
+  date: 2026-12-07T17:38:08.923Z
+- commits:
     - subject: Add unit tests for `with_backoff`'s sleeps and errexit
       hash: 919405a52d90a02e20d690eaaed55a523c52fe4d
       body: |
