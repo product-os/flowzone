@@ -1,4 +1,42 @@
 - commits:
+    - subject: Fix the file list of the CloudFormation stack diff
+      hash: 008c146a7307ae437e0bd5cf5dcbb382acb45322
+      body: |
+        is_cloudformation keeps the stacks whose template, or whose shared
+        config, a change touched. It found the changed files by matching
+        `--- a/<path>` lines in the patch, which missed or invented files:
+        - An added file has no `--- a/` header (its old side is /dev/null), so
+          a PR that only added a workflow file under .github/workflows/, or a
+          template inside a submodule, left the affected stacks out.
+        - A pure rename has no `---`/`+++` headers at all.
+        - git appends a TAB to header paths containing spaces, so such
+          templates never matched.
+        - A body line such as a removed `-- a/one.yml` was read as a path.
+
+        The step now diffs with `--no-renames` and takes both the `--- a/` and
+        `+++ b/` headers, only between a `diff --git` line and the first hunk,
+        dropping the trailing TAB. It still parses the patch rather than using
+        `git diff --name-only`, because only the patch recurses into submodules
+        with `--submodule=diff`.
+
+        Also fix a misplaced parenthesis in the stack filter,
+        `startsWith('.github/workflows/' || /…/.test(file))`, which never
+        evaluated the regex. The line above it already keeps every stack when
+        the config changes, so this one has no effect on the result.
+
+        Tests: test/cloudformation-diff.test.mjs runs the step against a scratch
+        git repository whose change modifies, adds and renames templates,
+        including one with a space in its path, and removes a body line that
+        looks like a file header. It fails without this fix.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.88
+  title: ""
+  date: 2026-12-08T15:51:48.022Z
+- commits:
     - subject: Check for missing secrets without interpolating them into the script
       hash: bd24a2f20b2736b7ee979ce164279c1c5ffe8378
       body: |
