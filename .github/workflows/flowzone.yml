@@ -3669,8 +3669,10 @@ jobs:
             done < "${COMPOSE_ENV_FILE}"
           fi
       - name: Write docker bake file
+        env:
+          DOCKER_BAKE_JSON: ${{ needs.is_docker.outputs.docker_bake_json }}
         run: |
-          echo '${{ needs.is_docker.outputs.docker_bake_json }}' > "${DOCKER_BAKE_FILE}"
+          printf '%s\n' "${DOCKER_BAKE_JSON}" > "${DOCKER_BAKE_FILE}"
           jq . "${DOCKER_BAKE_FILE}"
       - name: Write docker compose file
         if: needs.is_docker.outputs.docker_compose_tests == 'true'

@@ -3997,9 +3997,13 @@ jobs:
             done < "${COMPOSE_ENV_FILE}"
           fi
 
+      # Pass the JSON through the environment: quoting it inline in the script breaks on any
+      # single quote in the bake files, such as one in a label or build arg.
       - name: Write docker bake file
+        env:
+          DOCKER_BAKE_JSON: ${{ needs.is_docker.outputs.docker_bake_json }}
         run: |
-          echo '${{ needs.is_docker.outputs.docker_bake_json }}' > "${DOCKER_BAKE_FILE}"
+          printf '%s\n' "${DOCKER_BAKE_JSON}" > "${DOCKER_BAKE_FILE}"
           jq . "${DOCKER_BAKE_FILE}"
 
       - name: Write docker compose file
