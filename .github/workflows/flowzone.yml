@@ -3965,9 +3965,11 @@ jobs:
 
               platform_slug="$(jq -cr --arg platform "${platform}" '.[$platform] // ""' <<< "${PLATFORM_SLUG_MAP}")"
 
-              if [ -z "{platform_slug}" ]
+              # Skip rather than publish a tag ending in a bare '-'.
+              if [ -z "${platform_slug}" ]
               then
-                echo "::error::Unsupported platform: ${PLATFORM}"
+                echo "::warning::Unsupported platform: ${platform}, not publishing a platform tag for it"
+                continue
               fi
 
               crane copy "${remote_tag}" "${remote_tag}-${platform_slug}" --platform "${platform}"
@@ -4187,9 +4189,11 @@ jobs:
 
               platform_slug="$(jq -cr --arg platform "${platform}" '.[$platform] // ""' <<< "${PLATFORM_SLUG_MAP}")"
 
-              if [ -z "{platform_slug}" ]
+              # Skip rather than publish a tag ending in a bare '-'.
+              if [ -z "${platform_slug}" ]
               then
-                echo "::error::Unsupported platform: ${PLATFORM}"
+                echo "::warning::Unsupported platform: ${platform}, not publishing a platform tag for it"
+                continue
               fi
 
               crane copy "${remote_tag}" "${remote_tag}-${platform_slug}" --platform "${platform}"
