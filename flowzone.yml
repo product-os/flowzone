@@ -4745,9 +4745,12 @@ jobs:
         run: |
           echo "cloudflare_deployment_url=${DEPLOYMENT_URL}" >> "$GITHUB_OUTPUT"
 
+      # Tag pushes, direct pushes and fork merges also deploy, but have no pull request to
+      # comment on. find-comment would query issue 0 and fail the job after the deploy.
       - name: Find Cloudflare Pages link comment
         uses: peter-evans/find-comment@b30e6a3c0ed37e7c023ccd3f1db5c6c0b0c23aad # v4.0.0
         id: find_cf_comment
+        if: github.event.pull_request.number
         with:
           issue-number: ${{ github.event.pull_request.number }}
           body-includes: Website deployed to CF Pages, 👀 preview link
@@ -4755,7 +4758,7 @@ jobs:
 
       - name: Create or update Cloudflare Pages link comment if deployment link present
         uses: peter-evans/create-or-update-comment@e8674b075228eee787fea43ef493e45ece1004c9 # v5.0.0
-        if: steps.deploy_cf_pages.outputs.deployment-url != ''
+        if: github.event.pull_request.number && steps.deploy_cf_pages.outputs.deployment-url != ''
         with:
           comment-id: ${{ steps.find_cf_comment.outputs.comment-id }}
           issue-number: ${{ github.event.pull_request.number }}
