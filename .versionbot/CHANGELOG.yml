@@ -1,4 +1,30 @@
 - commits:
+    - subject: Update the Docker Hub description on fork merges too
+      hash: 2791146d63093468103698451b33dbf023668f6f
+      body: |
+        docker_finalize only updated the Docker Hub description when
+        github.base_ref was the default branch. base_ref is only set on pull
+        request events, so on the fork-merge push, which finalizes the images
+        in the same way, the description was never updated.
+
+        Also accept a push whose github.ref is `refs/heads/<default branch>`.
+        Comparing the full ref rather than ref_name keeps tag pushes skipping,
+        even for a tag named like the default branch.
+
+        Tests: test/dockerhub-description.test.mjs evaluates the step's `if:`
+        with GitHub's expression evaluator for each lane that finalizes. The
+        fork-merge push case fails without this fix. It adds test/actions.mjs,
+        shared helpers for evaluating expressions and running bash steps as the
+        runner does.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.96
+  title: ""
+  date: 2026-12-08T23:06:59.105Z
+- commits:
     - subject: Read custom actions from the versioned commit's trees
       hash: dbc677ca8894fcfcf591b6cc48576563655635ff
       body: |
