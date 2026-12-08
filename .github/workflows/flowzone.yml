@@ -570,39 +570,45 @@ jobs:
           fi
 
           echo "All submodule commits are on their declared .gitmodules branch."
-      - name: Describe git state
-        id: git_describe
-        run: |
-          tag="$(git tag --points-at HEAD | tail -n1)"
-          {
-            echo "tag=${tag}" ;
-            echo "semver=$(npx -q -y -- semver -c -l "${tag}")" ;
-            echo "describe=$(git describe --tags --always --dirty | cat)" ;
-            echo "sha=$(git rev-parse HEAD)" ;
-          } >> "${GITHUB_OUTPUT}"
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         env:
           NODE_VERSION: 24.23.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - name: Install versioning tools
-        if: inputs.disable_versioning != true
+      - name: Checkout Flowzone tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository || 'job.workflow_repository-is-empty' }}
+          ref: ${{ job.workflow_sha || 'job.workflow_sha-is-empty' }}
+          path: .flowzone-tools
+          sparse-checkout: |
+            tools
+            .github/actions
+          token: ${{ github.token }}
+          persist-credentials: false
+      - name: Install Flowzone npm tools
+        id: npm_tools
+        uses: ./.flowzone-tools/.github/actions/npm-tools
+      - name: Describe git state
+        id: git_describe
         run: |
-          npm install -g \
-            balena-versionist@~0.15.0 \
-            versionist@^8.1.0
-
-          npm ls -g
-          echo "NODE_PATH=$(npm root --quiet -g)" >>"${GITHUB_ENV}"
+          tag="$(git tag --points-at HEAD | tail -n1)"
+          {
+            echo "tag=${tag}" ;
+            echo "semver=$(semver -c -l "${tag}")" ;
+            echo "describe=$(git describe --tags --always --dirty | cat)" ;
+            echo "sha=$(git rev-parse HEAD)" ;
+          } >> "${GITHUB_OUTPUT}"
       - name: Generate changelog
         if: inputs.disable_versioning != true
         env:
           GH_TOKEN: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          NODE_MODULES: ${{ steps.npm_tools.outputs.node-modules }}
         run: |
           if [ ! -f .versionbot/CHANGELOG.yml ]
           then
-            "$(npm root -g)"/versionist/scripts/generate-changelog.sh .
+            "${NODE_MODULES}"/versionist/scripts/generate-changelog.sh .
           fi
       - name: Run balena-versionist
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
@@ -610,6 +616,7 @@ jobs:
         id: versionist
         env:
           GITHUB_TOKEN: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          NODE_PATH: ${{ steps.npm_tools.outputs.node-modules }}
         with:
           result-encoding: json
           script: |
@@ -1462,15 +1469,28 @@ jobs:
           NODE_VERSION: 24.23.0
         with:
           node-version: ${{ env.NODE_VERSION }}
+      - name: Checkout Flowzone tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository || 'job.workflow_repository-is-empty' }}
+          ref: ${{ job.workflow_sha || 'job.workflow_sha-is-empty' }}
+          path: .flowzone-tools
+          sparse-checkout: |
+            tools
+            .github/actions
+          token: ${{ github.token }}
+          persist-credentials: false
+        continue-on-error: true
+      - name: Install Flowzone npm tools
+        id: npm_tools
+        uses: ./.flowzone-tools/.github/actions/npm-tools
+        continue-on-error: true
       - name: Check the caller workflow
         continue-on-error: true
         shell: bash --noprofile --norc -eo pipefail -x {0}
-        env:
-          FLOWZONIFY_VERSION: 0.4.0
         run: |
-          spec="flowzonify@${FLOWZONIFY_VERSION}"
-          npm exec --yes -- "${spec}" --list > "${RUNNER_TEMP}/${LISTING_NAME}"
-          npm exec --yes -- "${spec}" --json > "${RUNNER_TEMP}/${REPORT_NAME}"
+          flowzonify --list > "${RUNNER_TEMP}/${LISTING_NAME}"
+          flowzonify --json > "${RUNNER_TEMP}/${REPORT_NAME}"
       - name: Report outstanding migrations
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         with:
@@ -1862,13 +1882,28 @@ jobs:
           NODE_VERSION: 22.23.5
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - name: Install check-engine
+      - name: Checkout Flowzone tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository || 'job.workflow_repository-is-empty' }}
+          ref: ${{ job.workflow_sha || 'job.workflow_sha-is-empty' }}
+          path: .flowzone-tools
+          sparse-checkout: |
+            tools
+            .github/actions
+          token: ${{ github.token }}
+          persist-credentials: false
+      - name: Install Flowzone npm tools
+        id: npm_tools
+        uses: ./.flowzone-tools/.github/actions/npm-tools
+      - name: Patch check-engine
+        env:
+          NODE_MODULES: ${{ steps.npm_tools.outputs.node-modules }}
         run: |
-          npm install -g check-engine@1.14.0
           # check-engine bundles yargs with "type": "module"; its extensionless
           # entrypoint then loads as ESM and breaks on its internal require().
-          yargs_pkg="$(npm root -g)/check-engine/node_modules/yargs/package.json"
-          [ -f "$yargs_pkg" ] || yargs_pkg="$(npm root -g)/yargs/package.json"
+          yargs_pkg="${NODE_MODULES}/check-engine/node_modules/yargs/package.json"
+          [ -f "$yargs_pkg" ] || yargs_pkg="${NODE_MODULES}/yargs/package.json"
           jq '(.type) = "commonjs"' "$yargs_pkg" > "$yargs_pkg.tmp" && mv "$yargs_pkg.tmp" "$yargs_pkg"
       - name: Check engine
         id: check_engine_22
@@ -2765,23 +2800,20 @@ jobs:
           SHA: ${{ needs.versioned_source.outputs.tag_sha }}
         run: |
           git update-ref "refs/tags/${TAG}" "${SHA}"
-      - name: Install yaml module
-        env:
-          YAML_VERSION: 2.9.1
-          YAML_SHA512: dcdc4df3eefc39dcdb4fb0bf5a31acc9f3c0b4968ddc5343b16c6fed8ee6703b13fe83a6816f01a72410145067bd91378fd63649dcf550b14b7b32fb11bdb217
-        run: |
-          dir="$(mktemp -d "${RUNNER_TEMP}/yaml.XXXXXX")"
-          cd "${dir}"
-          npm pack --silent --ignore-scripts "yaml@${YAML_VERSION}"
-          # node rather than sha512sum, which some runners (macOS) lack
-          sha512="$(node -e 'process.stdout.write(require("crypto").createHash("sha512").update(require("fs").readFileSync(process.argv[1])).digest("hex"))' "yaml-${YAML_VERSION}.tgz")"
-          if [ "${sha512}" != "${YAML_SHA512}" ]; then
-            echo "::error::yaml-${YAML_VERSION}.tgz does not match YAML_SHA512"
-            exit 1
-          fi
-          mkdir -p node_modules/yaml
-          tar -xzf "yaml-${YAML_VERSION}.tgz" -C node_modules/yaml --strip-components=1
-          echo "NODE_PATH=${dir}/node_modules" >>"${GITHUB_ENV}"
+      - name: Checkout Flowzone tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository || 'job.workflow_repository-is-empty' }}
+          ref: ${{ job.workflow_sha || 'job.workflow_sha-is-empty' }}
+          path: .flowzone-tools
+          sparse-checkout: |
+            tools
+            .github/actions
+          token: ${{ github.token }}
+          persist-credentials: false
+      - name: Install Flowzone npm tools
+        id: npm_tools
+        uses: ./.flowzone-tools/.github/actions/npm-tools
       - name: Validate CloudFormation file(s)
         id: validate_files
         if: |
@@ -2789,6 +2821,8 @@ jobs:
           contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'aws-cf-templates.yml') ||
           contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'aws-cf-templates.json')
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        env:
+          NODE_PATH: ${{ steps.npm_tools.outputs.node-modules }}
         with:
           result-encoding: json
           script: |

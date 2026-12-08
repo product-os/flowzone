@@ -3,10 +3,11 @@
 // the org-wide app token used for submodules or FLOWZONE_TOKEN.
 import { describe, it } from "node:test";
 import { expect } from "chai";
-import { workflow } from "./workflow.mjs";
+import { isToolsCheckout, workflow } from "./workflow.mjs";
 
 const steps = (jobName) => workflow.jobs[jobName].steps;
-const isCheckout = (s) => s.uses?.startsWith("actions/checkout@");
+// Of the caller's repository. Flowzone's own tools are a separate, public checkout.
+const isCheckout = (s) => s.uses?.startsWith("actions/checkout@") && !isToolsCheckout(s);
 const usesOutputOf = (jobName, id) =>
 	steps(jobName).some((s) =>
 		JSON.stringify(s).includes(`steps.${id}.outputs`),

@@ -21,7 +21,12 @@ export const findStep = (jobName, predicate) => {
 	return step;
 };
 
-const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+// The checkout of Flowzone's own npm tools (`checkoutFlowzoneTools`), not the caller's
+export const isToolsCheckout = (step) =>
+	step.uses?.startsWith("actions/checkout@") === true &&
+	step.with?.path === ".flowzone-tools";
+
+const AsyncFunction =Object.getPrototypeOf(async () => {}).constructor;
 
 // Runs a github-script step's `script` the way actions/github-script does: as the body of
 // an async function with `require`, `github`, `core` and `context` in scope.

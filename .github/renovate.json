@@ -12,6 +12,9 @@
 		"**/__fixtures__/**",
 		".github/workflows/flowzone.yml"
 	],
+	"lockFileMaintenance": {
+		"enabled": true
+	},
 	"packageRules": [
 		{
 			"matchManagers": ["github-actions", "custom.regex"],
@@ -21,6 +24,19 @@
 				"fileFilters": [".github/workflows/flowzone.yml"],
 				"executionMode": "update"
 			}
+		},
+		{
+			"description": "npm tools that Flowzone jobs install from tools/package-lock.json: exact versions, and only once they are 3 days old",
+			"matchFileNames": ["tools/package.json"],
+			"minimumReleaseAge": "3 days",
+			"internalChecksFilter": "strict",
+			"rangeStrategy": "pin"
+		},
+		{
+			"description": "Lock file maintenance is only for tools/package-lock.json",
+			"matchUpdateTypes": ["lockFileMaintenance"],
+			"matchFileNames": ["!tools/**"],
+			"enabled": false
 		},
 		{
 			"matchPackageNames": ["node-18.x"],
