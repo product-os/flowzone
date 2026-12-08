@@ -1,4 +1,29 @@
 - commits:
+    - subject: Only comment the website preview link on pull requests
+      hash: d6a121eabe913cbc948fe1d15c67d393f2678ef9
+      body: |
+        website_publish also deploys on tag pushes, direct pushes and fork
+        merges, which have no pull request. The comment steps then ran with an
+        empty issue-number: find-comment converts it to 0 and lists the comments
+        of issue 0, which fails, so the job failed after a successful Cloudflare
+        deploy.
+
+        Skip both comment steps when there is no pull request.
+
+        Tests: test/website-preview-comment.test.mjs evaluates both steps' `if:`
+        with GitHub's expression evaluator for a pull request and a push. The
+        push cases fail without this fix. It adds test/actions.mjs, shared
+        helpers for evaluating expressions and running bash steps as the runner
+        does.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.98
+  title: ""
+  date: 2026-12-08T23:42:12.270Z
+- commits:
     - subject: Classify a merged PR from a deleted fork as a fork merge
       hash: 49ad677e02fa0739455b347f52849f8c1745a235
       body: >
