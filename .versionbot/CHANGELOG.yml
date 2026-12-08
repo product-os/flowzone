@@ -1,4 +1,25 @@
 - commits:
+    - subject: Pin the actionlint problem matcher to the image's release
+      hash: b4dda9a5f3d3d88803467a2eedcf3051d7e5583f
+      body: |
+        The actionlint job downloaded its problem matcher from actionlint's
+        `main` branch on every run, while the actionlint image itself is pinned
+        by version and digest. Any change on `main` was picked up unreviewed.
+
+        The matcher is now fetched from the tag matching the pinned image
+        (`v1.7.12`), declared with a `# renovate:` comment, and a Renovate
+        package rule groups `rhysd/actionlint`, so the image and the matcher
+        tag are normally updated in the same PR (when Renovate sees both
+        updates in the same run).
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.89
+  title: ""
+  date: 2026-12-08T16:17:39.486Z
+- commits:
     - subject: Fix the file list of the CloudFormation stack diff
       hash: 008c146a7307ae437e0bd5cf5dcbb382acb45322
       body: |
