@@ -2484,7 +2484,7 @@ jobs:
       - versioned_source
     # Do not run on PR close or merge events.
     if: |
-      contains(needs.file_list.outputs.root, '.pre-commit-config.yaml') &&
+      contains(fromJSON(needs.file_list.outputs.root || '[]'), '.pre-commit-config.yaml') &&
       github.event.action != 'closed'
 
     permissions:
@@ -2530,7 +2530,7 @@ jobs:
       - versioned_source
     # Do not run on PR close events.
     if: |
-      contains(needs.file_list.outputs.workdir, 'package.json') &&
+      contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'package.json') &&
       (
         github.event.action != 'closed' ||
         github.event.pull_request.merged == true
@@ -2543,7 +2543,7 @@ jobs:
 
     outputs:
       npm: "true"
-      has_npm_lockfile: ${{ contains(needs.file_list.outputs.workdir, 'package-lock.json') || contains(needs.file_list.outputs.workdir, 'npm-shrinkwrap.json') }}
+      has_npm_lockfile: ${{ contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'package-lock.json') || contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'npm-shrinkwrap.json') }}
       npm_private: ${{ steps.package_json.outputs.private }}
       npm_docs: ${{ steps.package_json.outputs.docs }}
       npm_sbom: ${{ inputs.generate_sbom }} # default true
@@ -2691,8 +2691,8 @@ jobs:
     if: |
       (
         inputs.docker_images ||
-        contains(needs.file_list.outputs.workdir, 'docker-compose.test.yaml') ||
-        contains(needs.file_list.outputs.workdir, 'docker-compose.test.yml')
+        contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'docker-compose.test.yaml') ||
+        contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'docker-compose.test.yml')
       ) && (
         github.event.action != 'closed' ||
         github.event.pull_request.merged == true
@@ -2706,7 +2706,7 @@ jobs:
     outputs:
       docker_images: ${{ steps.docker_publish.outputs.images }}
       docker_images_crlf: ${{ steps.docker_publish.outputs.images_crlf }}
-      docker_compose_tests: ${{ contains(needs.file_list.outputs.workdir, 'docker-compose.test.yaml') || contains(needs.file_list.outputs.workdir, 'docker-compose.test.yml') }}
+      docker_compose_tests: ${{ contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'docker-compose.test.yaml') || contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'docker-compose.test.yml') }}
       docker_bake_json: ${{ steps.docker_bake.outputs.result }}
       docker_test_matrix: ${{ steps.docker_test.outputs.result }}
       docker_publish_matrix: ${{ steps.docker_publish.outputs.result }}
@@ -3294,9 +3294,9 @@ jobs:
       - versioned_source
       - file_list
     if: |
-      contains(needs.file_list.outputs.workdir, 'aws-cf-templates.yaml') ||
-      contains(needs.file_list.outputs.workdir, 'aws-cf-templates.yml') ||
-      contains(needs.file_list.outputs.workdir, 'aws-cf-templates.json')
+      contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'aws-cf-templates.yaml') ||
+      contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'aws-cf-templates.yml') ||
+      contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'aws-cf-templates.json')
 
     <<: *customWorkingDirectory
 
@@ -3324,9 +3324,9 @@ jobs:
       - name: Validate CloudFormation file(s)
         id: validate_files
         if: |
-          contains(needs.file_list.outputs.workdir, 'aws-cf-templates.yaml') ||
-          contains(needs.file_list.outputs.workdir, 'aws-cf-templates.yml') ||
-          contains(needs.file_list.outputs.workdir, 'aws-cf-templates.json')
+          contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'aws-cf-templates.yaml') ||
+          contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'aws-cf-templates.yml') ||
+          contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'aws-cf-templates.json')
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           result-encoding: json
@@ -4640,7 +4640,7 @@ jobs:
 
       - name: Docusaurus Builder
         if: |
-          contains(needs.file_list.outputs.workdir, 'README.md') &&
+          contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'README.md') &&
           inputs.docusaurus_website != false
         uses: product-os/docusaurus-builder@e5eb6419809d16faf3d622159b4e6da5f6ee688c # v2.1.40
         with:
