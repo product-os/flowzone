@@ -1,4 +1,28 @@
 - commits:
+    - subject: Fix the unsupported platform check when publishing platform tags
+      hash: 7625bb33c1fe9cc4175ee775288830d86ff6217c
+      body: |
+        The check tested the literal string "{platform_slug}" (missing $), which
+        is never empty, so it never fired, and its message used an unset
+        ${PLATFORM}. A manifest entry for a platform missing from the slug map
+        would have been published as "<tag>-".
+
+        Fix the variable references and skip such entries with a warning.
+
+        Tests: test/platform-tags.test.mjs runs the step in both jobs with stub
+        docker and crane for an image with an unknown/unknown (attestation)
+        entry, which fails without this fix. It adds test/actions.mjs, shared
+        helpers for evaluating expressions and running bash steps as the runner
+        does.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.86
+  title: ""
+  date: 2026-12-08T15:34:06.267Z
+- commits:
     - subject: Only pass exact `docker-bake` file names to bake
       hash: d60b9e4530495263edf97a5f52223fe4651ae955
       body: |
