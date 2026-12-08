@@ -2078,7 +2078,7 @@ jobs:
             const tempBakeFile = process.env.TEMP_BAKE_FILE;
             const bakeTargets = process.env.BAKE_TARGETS.trim().replace(/[\s,]+/g,',').split(',');
             const bakeFiles = JSON.parse(process.env.ALL_FILES)
-              .filter(f => f.match(/docker-bake(\.override)?\.(json|hcl)/))
+              .filter(f => /^docker-bake(\.override)?\.(json|hcl)$/.test(f))
               .map(f => path.join(process.env.WORKDIR.trim(), f));
 
             const bakeConfig = {
