@@ -1,4 +1,32 @@
 - commits:
+    - subject: Match file_list entries exactly instead of as substrings
+      hash: 75367ab8c1b5d793d89fc4a54dca1586f672df1e
+      body: |
+        file_list's outputs are JSON arrays of file names, but every check
+        passed the JSON string to contains(), which then tests for a substring:
+        package.json5 or foo-package.json made a project look like npm,
+        README.md.tmpl enabled the Docusaurus build, and so on.
+
+        Parse the output with fromJSON() first, so contains() compares whole
+        array elements (still case-insensitively, as before). An empty output
+        falls back to an empty list.
+
+        Tests: test/file-list-exact-match.test.mjs evaluates each file term of
+        the changed job `if:`s, job outputs and step `if:`s with GitHub's
+        expression evaluator: a listed file enables it, longer names containing
+        it (which do on master) and an empty file_list don't. It also checks no
+        expression in the workflow passes a file_list output to contains()
+        unparsed. It adds test/actions.mjs, shared helpers for evaluating
+        expressions and running bash steps as the runner does.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.83
+  title: ""
+  date: 2026-12-08T14:50:00.052Z
+- commits:
     - subject: Update dependency aws/aws-cli to v2.43.4
       hash: 30328b9eae071e0ddd779851eaec5c17199779c3
       body: |
