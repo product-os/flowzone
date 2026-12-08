@@ -1,4 +1,34 @@
 - commits:
+    - subject: Read custom actions from the versioned commit's trees
+      hash: dbc677ca8894fcfcf591b6cc48576563655635ff
+      body: |
+        is_custom checked out the versioned commit on every run only to test
+        whether .github/actions/{test,publish,finalize,clean,always} exist.
+
+        Read the same commit's trees with the Git Database API instead: the
+        commit, then .github, then .github/actions, and set the same outputs
+        for each of those names that is a directory. It reads commit_sha when
+        set, since sha is then the tag object, and falls back to sha (a commit)
+        otherwise. A missing .github or .github/actions means no custom actions,
+        as before; failing to read the commit or a tree fails the job rather
+        than silently skipping custom actions.
+
+        Tests: test/is-custom-actions.test.mjs runs the step against mocked
+        git.getCommit/getTree for all five actions, a file named like one, and
+        no .github or no actions directory, and checks it reads the commit
+        rather than the tag object and that the job no longer checks out.
+        Flowzone's own CI runs it against the real API. It adds
+        test/actions.mjs, shared helpers for evaluating expressions and running
+        bash steps as the runner does.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.95
+  title: ""
+  date: 2026-12-08T23:00:34.057Z
+- commits:
     - subject: Write the docker bake file without quoting JSON into the script
       hash: bba6f0c5375f64a31c623d54c02eb3d4c0dd739a
       body: |
