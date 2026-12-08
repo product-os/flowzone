@@ -1,4 +1,40 @@
 - commits:
+    - subject: Fix Dependency-Track uploads failing for SBOMs over ~96 KiB
+      hash: 269b19b8cab032519f86bcc1af4be30e96acdb02
+      body: |
+        The upload passed the whole base64-encoded BOM to curl as a single -d
+        argument. Linux caps one argument at 128 KiB (MAX_ARG_STRLEN), so any
+        BOM over roughly 96 KiB failed with "Argument list too long" before curl
+        ran. The SBOM jobs are continue-on-error, so the failure was silent.
+        curl also had no --fail, so an upload the server rejected reported
+        success.
+
+        Build the request body with jq into a file in RUNNER_TEMP (removed on
+        exit) and send it with `--data-binary @file`, reading the inputs from
+        the step environment instead of interpolating expressions into the
+        script. Pass --fail-with-body and turn a failed upload into a warning
+        annotation, so a rejected upload or a Dependency-Track outage is
+        visible without failing the step, and end the printed response with a
+        newline. A missing or empty SBOM file is skipped with a warning rather
+        than uploaded as an empty BOM.
+
+        Tested against a local HTTPS server with a 1.3 MB BOM, with the server
+        returning 503, and with a missing and an empty SBOM file.
+
+        Tests: test/dependency-track-upload.test.mjs runs the step with a stub
+        curl: a BOM over the argument limit arrives intact in the request body,
+        a failed upload and a missing BOM only warn. It adds test/actions.mjs,
+        shared helpers for evaluating expressions and running bash steps as the
+        runner does.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.93
+  title: ""
+  date: 2026-12-08T22:09:49.469Z
+- commits:
     - subject: Pick the previous release tag by version in release notes
       hash: a5a6edef1fb37040a95675406ad143a2c9a89d1b
       body: |
