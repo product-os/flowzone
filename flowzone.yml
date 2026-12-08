@@ -2109,8 +2109,12 @@ jobs:
 
       # https://github.com/actions/toolkit/blob/master/docs/problem-matchers.md
       - name: Add problem matcher
+        env:
+          # Keep in sync with the actionlint image below
+          # renovate: datasource=github-tags depName=rhysd/actionlint
+          ACTIONLINT_VERSION: v1.7.12
         run: |
-          curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/.github/actionlint-matcher.json > ${{ runner.temp }}/actionlint-matcher.json
+          curl -fsSL "https://raw.githubusercontent.com/rhysd/actionlint/${ACTIONLINT_VERSION}/.github/actionlint-matcher.json" > ${{ runner.temp }}/actionlint-matcher.json
           echo ::add-matcher::${{ runner.temp }}/actionlint-matcher.json
 
       # https://github.com/rhysd/actionlint/blob/main/docs/usage.md

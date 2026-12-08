@@ -1347,8 +1347,10 @@ jobs:
         run: |
           git update-ref "refs/tags/${TAG}" "${SHA}"
       - name: Add problem matcher
+        env:
+          ACTIONLINT_VERSION: v1.7.12
         run: |
-          curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/.github/actionlint-matcher.json > ${{ runner.temp }}/actionlint-matcher.json
+          curl -fsSL "https://raw.githubusercontent.com/rhysd/actionlint/${ACTIONLINT_VERSION}/.github/actionlint-matcher.json" > ${{ runner.temp }}/actionlint-matcher.json
           echo ::add-matcher::${{ runner.temp }}/actionlint-matcher.json
       - name: Check workflow files
         uses: docker://rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
