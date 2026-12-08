@@ -2567,39 +2567,6 @@ jobs:
       custom_publish_matrix: ${{ steps.custom_publish_matrix.outputs.json || inputs.custom_publish_matrix }}
       custom_finalize_matrix: ${{ steps.custom_finalize_matrix.outputs.json || inputs.custom_finalize_matrix }}
     steps:
-      - name: Decode private key
-        if: inputs.app_id
-        id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
-        with:
-          secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
-      - name: Generate GitHub App installation token for checkout
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
-        if: inputs.app_id && needs.versioned_source.outputs.has_submodules == 'true'
-        id: checkout_token
-        with:
-          client-id: ${{ inputs.app_id }}
-          private-key: ${{ steps.decode.outputs.private-key }}
-          permission-contents: read
-          owner: ${{ github.repository_owner }}
-      - name: Checkout versioned commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        if: needs.versioned_source.outputs.sha
-        with:
-          fetch-depth: 1
-          fetch-tags: false
-          submodules: false
-          ref: ${{ needs.versioned_source.outputs.sha }}
-          token: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
-          persist-credentials: false
-      - name: Update versioned tag reference
-        if: needs.versioned_source.outputs.tag && needs.versioned_source.outputs.tag_sha
-        shell: bash --noprofile --norc -eo pipefail -x {0}
-        env:
-          TAG: ${{ needs.versioned_source.outputs.tag }}
-          SHA: ${{ needs.versioned_source.outputs.tag_sha }}
-        run: |
-          git update-ref "refs/tags/${TAG}" "${SHA}"
       - id: custom_test_values
         if: contains(inputs.custom_test_matrix, '{') != true
         name: Build JSON list from comma-separated input
@@ -2680,27 +2647,35 @@ jobs:
           echo "json=${json}" >> "${GITHUB_OUTPUT}"
       - name: Check for custom actions
         id: custom
-        run: |
-          if [ -d .github/actions/test ]
-          then
-            echo "test=true" >> "${GITHUB_OUTPUT}"
-          fi
-          if [ -d .github/actions/publish ]
-          then
-            echo "publish=true" >> "${GITHUB_OUTPUT}"
-          fi
-          if [ -d .github/actions/finalize ]
-          then
-            echo "finalize=true" >> "${GITHUB_OUTPUT}"
-          fi
-          if [ -d .github/actions/clean ]
-          then
-            echo "clean=true" >> "${GITHUB_OUTPUT}"
-          fi
-          if [ -d .github/actions/always ]
-          then
-            echo "always=true" >> "${GITHUB_OUTPUT}"
-          fi
+        if: needs.versioned_source.outputs.sha
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        env:
+          SHA: ${{ needs.versioned_source.outputs.commit_sha || needs.versioned_source.outputs.sha }}
+        with:
+          script: |
+            // Any failure to read the commit fails the job, rather than skipping custom actions.
+            const { data: commit } = await github.rest.git.getCommit({
+              ...context.repo,
+              commit_sha: process.env.SHA,
+            });
+            const subdirs = async (tree_sha) => {
+              const { data } = await github.rest.git.getTree({ ...context.repo, tree_sha });
+              return data.tree.filter((e) => e.type === 'tree');
+            };
+            let tree = commit.tree.sha;
+            for (const dir of ['.github', 'actions']) {
+              const entry = (await subdirs(tree)).find((e) => e.path === dir);
+              if (!entry) {
+                return; // No .github/actions directory: no custom actions.
+              }
+              tree = entry.sha;
+            }
+            const actions = (await subdirs(tree)).map((e) => e.path);
+            for (const name of ['test', 'publish', 'finalize', 'clean', 'always']) {
+              if (actions.includes(name)) {
+                core.setOutput(name, 'true');
+              }
+            }
   is_cloudformation:
     name: Is CloudFormation
     runs-on: ${{ fromJSON(inputs.runs_on) }}
