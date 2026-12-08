@@ -1,4 +1,28 @@
 - commits:
+    - subject: Write the docker bake file without quoting JSON into the script
+      hash: bba6f0c5375f64a31c623d54c02eb3d4c0dd739a
+      body: |
+        docker_test wrote the processed bake definition with
+        `echo '${{ needs.is_docker.outputs.docker_bake_json }}'`. The JSON comes
+        from the project's bake files, so a single quote anywhere in them (a
+        label, a build arg) ended the shell string and broke the script.
+
+        Pass the JSON through the step environment instead.
+
+        Tests: test/docker-bake-file.test.mjs runs the step with bake JSON
+        holding a single quote and other shell syntax, and checks the file it
+        writes. The single-quote case fails without this fix. It adds
+        test/actions.mjs, shared helpers for evaluating expressions and running
+        bash steps as the runner does.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.94
+  title: ""
+  date: 2026-12-08T22:53:48.767Z
+- commits:
     - subject: Fix Dependency-Track uploads failing for SBOMs over ~96 KiB
       hash: 269b19b8cab032519f86bcc1af4be30e96acdb02
       body: |
