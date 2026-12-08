@@ -297,8 +297,10 @@ jobs:
             secrets to untrusted code. See the Flowzone trust-boundary documentation."
           exit 1
       - name: Reject missing secrets
+        env:
+          HAS_SECRET: ${{ secrets.FLOWZONE_TOKEN != '' || secrets.FLOWZONE_APP_PRIVATE_KEY != '' || secrets.GH_APP_PRIVATE_KEY != '' }}
         run: |
-          if [ -z '${{ secrets.FLOWZONE_TOKEN || secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}' ]
+          if [ "${HAS_SECRET}" != 'true' ]
           then
             echo '::error::Must specify either FLOWZONE_APP_PRIVATE_KEY, GH_APP_PRIVATE_KEY, or FLOWZONE_TOKEN.'
             false
