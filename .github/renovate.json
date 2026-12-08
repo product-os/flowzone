@@ -53,11 +53,9 @@
 			"groupName": null
 		},
 		{
-			"description": "Disable separation of majors for dawidd6/action-download-artifact action (only ships majors)",
+			"description": "Never automerge GitHub Actions updates: callers run them with their secrets from @master",
 			"matchManagers": ["github-actions"],
-			"matchPackageNames": ["dawidd6/action-download-artifact"],
-			"separateMultipleMajor": false,
-			"automerge": true
+			"automerge": false
 		},
 		{
 			"description": "Update the actionlint image and its problem matcher together",
