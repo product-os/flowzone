@@ -4224,7 +4224,7 @@ jobs:
             done
           done
       - name: Update DockerHub Description
-        if: contains(steps.strings.outputs.image,'docker.io') && github.base_ref == github.event.repository.default_branch
+        if: contains(steps.strings.outputs.image,'docker.io') && (github.base_ref == github.event.repository.default_branch || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
         continue-on-error: true
         uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa
         with:
