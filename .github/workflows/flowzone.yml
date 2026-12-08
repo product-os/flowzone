@@ -2696,7 +2696,7 @@ jobs:
       includes: ${{ steps.cloudformation_stacks.outputs.includes }}
     steps:
       - name: Decode private key
-        if: inputs.app_id
+        if: inputs.app_id && needs.versioned_source.outputs.has_submodules == 'true'
         id: decode
         uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
         with:
@@ -2718,7 +2718,7 @@ jobs:
           fetch-tags: false
           submodules: false
           ref: ${{ needs.versioned_source.outputs.sha }}
-          token: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          token: ${{ github.token }}
           persist-credentials: false
       - name: Checkout submodules
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
@@ -2766,9 +2766,22 @@ jobs:
         run: |
           git update-ref "refs/tags/${TAG}" "${SHA}"
       - name: Install yaml module
+        env:
+          YAML_VERSION: 2.9.1
+          YAML_SHA512: dcdc4df3eefc39dcdb4fb0bf5a31acc9f3c0b4968ddc5343b16c6fed8ee6703b13fe83a6816f01a72410145067bd91378fd63649dcf550b14b7b32fb11bdb217
         run: |
-          npm install -g yaml
-          echo "NODE_PATH=$(npm root --quiet -g)" >>"${GITHUB_ENV}"
+          dir="$(mktemp -d "${RUNNER_TEMP}/yaml.XXXXXX")"
+          cd "${dir}"
+          npm pack --silent --ignore-scripts "yaml@${YAML_VERSION}"
+          # node rather than sha512sum, which some runners (macOS) lack
+          sha512="$(node -e 'process.stdout.write(require("crypto").createHash("sha512").update(require("fs").readFileSync(process.argv[1])).digest("hex"))' "yaml-${YAML_VERSION}.tgz")"
+          if [ "${sha512}" != "${YAML_SHA512}" ]; then
+            echo "::error::yaml-${YAML_VERSION}.tgz does not match YAML_SHA512"
+            exit 1
+          fi
+          mkdir -p node_modules/yaml
+          tar -xzf "yaml-${YAML_VERSION}.tgz" -C node_modules/yaml --strip-components=1
+          echo "NODE_PATH=${dir}/node_modules" >>"${GITHUB_ENV}"
       - name: Validate CloudFormation file(s)
         id: validate_files
         if: |
@@ -2824,7 +2837,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.head_commit.id }}
           TEMPLATES_JSON: ${{ steps.validate_files.outputs.result }}
-          GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          GIT_AUTH_TOKEN: ${{ steps.checkout_token.outputs.token || (needs.versioned_source.outputs.has_submodules == 'true' && secrets.FLOWZONE_TOKEN) || github.token }}
         with:
           script: |
             const { spawnSync } = require('child_process');
