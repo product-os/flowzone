@@ -1,4 +1,41 @@
 - commits:
+    - subject: Pick the previous release tag by version in release notes
+      hash: a5a6edef1fb37040a95675406ad143a2c9a89d1b
+      body: |
+        The short release note lists the commits since the previous release. It
+        took that release from the first ten tags of `listTags`, whose order
+        GitHub doesn't document. GitHub currently returns them in reverse
+        version order, so the step picked the highest version tag, which is
+        wrong when:
+        - the PR targets a maintenance branch below the latest major, where it
+          listed the commits since the newer major,
+        - the current version is a stable release and the highest tag is its
+          own release candidate,
+        - ten or more tags whose names sort above `v` hide every version tag,
+          where it fell back to the base branch,
+        and it would pick e.g. v9.0.11 over v10.0.0 if the order became
+        lexicographic.
+
+        The step now lists the `v*` tag refs with `git.listMatchingRefs`, which
+        returns all matches in one response, trying the current major first.
+        It picks the highest vX.Y.Z[-pre][+build] tag below the current
+        version, comparing build metadata as a tie-break (numeric-aware, so
+        +rev10 is above +rev9) and skipping prereleases unless the current
+        version is one.
+
+        Tests: test/release-notes-previous-tag.test.mjs runs the step against
+        mocked tag listings: maintenance branches, prereleases, numeric
+        prerelease and build identifiers, an earlier major, and no earlier tag.
+        Four of the six fail without this fix.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.92
+  title: ""
+  date: 2026-12-08T21:49:29.272Z
+- commits:
     - subject: Update dependency aws/aws-cli to v2.43.5
       hash: 7caa89400640c904cf072b51ecca1041572f9ba4
       body: |
