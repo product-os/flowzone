@@ -246,7 +246,7 @@ on:
         description: Cloudflare Deployment URL
         value: ${{ jobs.website_publish.outputs.cloudflare_deployment_url }}
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
 env:
   NPM_REGISTRY: https://registry.npmjs.org
