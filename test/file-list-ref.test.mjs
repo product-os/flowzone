@@ -4,7 +4,7 @@ import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
 import { truthy } from "@actions/expressions/result";
 import { describe, it } from "node:test";
 import { expect } from "chai";
-import { isToolsCheckout, workflow } from "./workflow.mjs";
+import { isFlowzoneCheckout, workflow } from "./workflow.mjs";
 
 const evaluate = (expression, github) => {
 	const ast = new Parser(
@@ -30,7 +30,7 @@ const checkedOutRef = (github) => {
 		.filter(
 			(s) =>
 				s.uses?.startsWith("actions/checkout@") &&
-				!isToolsCheckout(s) &&
+				!isFlowzoneCheckout(s) &&
 				(s.if == null || truthy(evaluate(String(s.if), github))),
 		)
 		.map((s) => interpolate(s.with.ref, github));

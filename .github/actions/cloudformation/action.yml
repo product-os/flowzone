@@ -1,0 +1,83 @@
+# https://docs.github.com/en/actions/creating-actions/creating-a-composite-action
+#
+# Flowzone plugin: validates a repository's aws-cf-templates.{json,yaml,yml} for the
+# is_cloudformation job, with the YAML parser pinned in this folder's package-lock.json.
+#
+# Like every Flowzone plugin, this is not one of the custom actions that Flowzone runs from a
+# caller's repository. Jobs check out Flowzone itself into .flowzone, sparse, at the commit of
+# the running workflow, and use the plugin from there (see `checkoutFlowzone` in flowzone.yml).
+# It takes no inputs and must never be given a secret.
+name: "Flowzone CloudFormation"
+description: "Validate aws-cf-templates.{json,yaml,yml} with the YAML parser from this folder's lockfile"
+outputs:
+  enabled:
+    description: "'true' if the file lists stacks and the event is not a pull request from another repository"
+    value: ${{ steps.validate.outputs.enabled }}
+  result:
+    description: "The parsed file, as JSON, when enabled is 'true'"
+    value: ${{ steps.validate.outputs.result }}
+runs:
+  using: "composite"
+  steps:
+    # Exactly what the lockfile pins, checked against its integrity hashes, with no install
+    # script. --no-workspaces keeps npm in this folder: otherwise a package.json in the
+    # caller's checkout, whose `workspaces` cover this path, would become the project.
+    - name: Install the YAML parser
+      id: install
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        npm ci --ignore-scripts --no-workspaces --no-audit --no-fund
+        npm ls --depth=0 --no-workspaces
+        echo "node-modules=${PWD}/node_modules" >>"${GITHUB_OUTPUT}"
+
+    # https://github.com/actions/github-script
+    - name: Validate CloudFormation file(s)
+      id: validate
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+      env:
+        NODE_MODULES: ${{ steps.install.outputs.node-modules }}
+      with:
+        result-encoding: json
+        script: |
+          const fs = require('fs');
+          const path = require('path');
+          // By absolute path: github-script resolves a bare name from the working directory
+          // first, where a node_modules in the caller's checkout could stand in for it.
+          const yaml = require(path.join(process.env.NODE_MODULES, 'yaml'));
+
+          try {
+            // Read JSON file if it exists, followed by YAML, followed by YML
+            let parsed;
+            if (fs.existsSync('aws-cf-templates.json')) {
+              parsed = JSON.parse(fs.readFileSync('aws-cf-templates.json', 'utf8'));
+            } else if (fs.existsSync('aws-cf-templates.yaml')) {
+              parsed = yaml.parse(fs.readFileSync('aws-cf-templates.yaml', 'utf8'));
+            } else if (fs.existsSync('aws-cf-templates.yml')) {
+              parsed = yaml.parse(fs.readFileSync('aws-cf-templates.yml', 'utf8'));
+            }
+            const hasStacks = parsed && parsed.stacks;
+
+            if (!hasStacks) {
+              core.warning('invalid YAML/JSON or no CloudFormation stacks?');
+              core.setOutput('enabled', 'false');
+              return;
+            }
+
+            // Check if this is an external PR
+            const isExternalPR = context.payload.pull_request.head.repo.full_name != context.payload.repository.full_name;
+
+            if (isExternalPR) {
+              core.warning('CloudFormation stacks are skipped for external contributions.');
+              core.setOutput('enabled', 'false');
+              return;
+            }
+
+            core.setOutput('enabled', 'true');
+            return parsed;
+
+          } catch (error) {
+            core.warning(`Failed to parse CloudFormation templates: ${error.message}`);
+            core.setOutput('enabled', 'false');
+          }

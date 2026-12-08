@@ -335,37 +335,54 @@
           core.setFailed(`git submodule update failed with exit status ${result.status}`);
         }
 
-  # Flowzone itself, at the commit of the running workflow, for the npm tools in
-  # tools/package-lock.json and the composite action that installs them. In a called workflow,
-  # github.repository and github.sha are the caller's, while job.workflow_repository and
-  # job.workflow_sha are those of the workflow file that contains the job: Flowzone's.
-  # NOTE: not yet verified at run time with a caller in another repository.
+  # Flowzone itself, at the commit of the running workflow, for its plugins: composite actions
+  # in .github/actions/<plugin>, each with the npm tools it runs pinned in its own
+  # package-lock.json. In a called workflow, github.repository and github.sha are the
+  # caller's, while job.workflow_repository and job.workflow_sha are those of the workflow
+  # file that contains the job: Flowzone's.
   # Flowzone is public, so the job's own token can read it, and no credential is kept.
-  # actions/checkout only writes under the workspace, so this goes in its own directory, which
-  # the npm-tools action removes once it has read the lockfile. Run it after the caller's
-  # checkout, which would otherwise delete it.
-  - &checkoutFlowzoneTools
-    name: Checkout Flowzone tools
+  # actions/checkout only writes under the workspace, so this goes in .flowzone, which the
+  # step after it hides from the caller's git. Run it after the caller's checkout, which would
+  # otherwise delete it. Each job lists the plugins it uses, and only those are checked out:
+  #   - <<: *checkoutFlowzone
+  #     with:
+  #       <<: *checkoutFlowzoneWith
+  #       sparse-checkout: |
+  #         /.github/actions/<plugin>/
+  #   - *excludeFlowzone
+  #   - uses: ./.flowzone/.github/actions/<plugin>
+  - &checkoutFlowzone
+    name: Checkout Flowzone plugins
     uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-    with:
+    with: &checkoutFlowzoneWith
       # Fail on an empty value, rather than check out the caller's default branch.
       repository: ${{ job.workflow_repository || 'job.workflow_repository-is-empty' }}
       ref: ${{ job.workflow_sha || 'job.workflow_sha-is-empty' }}
-      # Must match the path of the npm-tools action below
-      path: .flowzone-tools
-      sparse-checkout: |
-        tools
-        .github/actions
+      # Must match the path of the plugins each job uses, and excludeFlowzone below
+      path: .flowzone
+      # Patterns rather than cone mode, which would also check out every file at the root of
+      # Flowzone and of .github (package.json, flowzone.yml...)
+      sparse-checkout-cone-mode: false
       token: ${{ github.token }}
       persist-credentials: false
 
-  # https://github.com/product-os/flowzone/tree/master/.github/actions/npm-tools
-  # Adds the tools' bin directory to PATH. Steps that require() a tool set NODE_PATH to
-  # `steps.npm_tools.outputs.node-modules`.
-  - &installFlowzoneTools
-    name: Install Flowzone npm tools
-    id: npm_tools
-    uses: ./.flowzone-tools/.github/actions/npm-tools
+  # Keeps the Flowzone checkout, and the node_modules its plugins install, out of the caller's
+  # `git status` and `git add -A` (versioned_source commits what versionist changes). In the
+  # caller's own .git, so nothing in the caller's tree changes.
+  - &excludeFlowzone
+    name: Exclude Flowzone plugins from the caller's git
+    shell: bash --noprofile --norc -eo pipefail {0}
+    run: |
+      cd "${GITHUB_WORKSPACE}"
+      # The caller's checkout, at the root of the workspace, where /.flowzone/ is anchored
+      if [ "$(git rev-parse --show-toplevel)" != "$(pwd -P)" ]; then
+        echo "::error::Expected the caller's repository at ${GITHUB_WORKSPACE}"
+        exit 1
+      fi
+      exclude="$(git rev-parse --git-path info/exclude)"
+      mkdir -p "$(dirname "${exclude}")"
+      grep -qxF '/.flowzone/' "${exclude}" 2>/dev/null || echo '/.flowzone/' >>"${exclude}"
+      git check-ignore -q .flowzone/
 
   - &loginWithDockerHub
     name: Login to Docker Hub
@@ -1504,11 +1521,19 @@ jobs:
 
       - *setupNode
 
-      # semver, versionist and balena-versionist, pinned in tools/package-lock.json. Runs on
-      # fork PRs too (no trusted gate) so versionist can validate commit footers on the
+      # semver, versionist and balena-versionist, pinned in the versionist plugin's lockfile.
+      # Runs on fork PRs too (no trusted gate) so versionist can validate commit footers on the
       # untrusted lane; the blob/tree/commit/tag writes below stay trusted-only.
-      - *checkoutFlowzoneTools
-      - *installFlowzoneTools
+      - <<: *checkoutFlowzone
+        with:
+          <<: *checkoutFlowzoneWith
+          sparse-checkout: |
+            /.github/actions/versionist/
+      - *excludeFlowzone
+      # https://github.com/product-os/flowzone/tree/master/.github/actions/versionist
+      - name: Install versionist
+        id: versionist_plugin
+        uses: ./.flowzone/.github/actions/versionist
 
       # The current commit sha is needed as the parent sha for the versioned commit
       # and/or as default tag & semver if versioning is disabled.
@@ -1535,7 +1560,7 @@ jobs:
         env:
           # Fork PRs have no app token; fall back to the read-only github.token to read history.
           GH_TOKEN: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
-          NODE_MODULES: ${{ steps.npm_tools.outputs.node-modules }}
+          NODE_MODULES: ${{ steps.versionist_plugin.outputs.node-modules }}
         run: |
           if [ ! -f .versionbot/CHANGELOG.yml ]
           then
@@ -1556,7 +1581,7 @@ jobs:
           GITHUB_TOKEN: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
           # Also lets a repository's versionist.conf.js require() the tools, as it could
           # when they were installed globally.
-          NODE_PATH: ${{ steps.npm_tools.outputs.node-modules }}
+          NODE_PATH: ${{ steps.versionist_plugin.outputs.node-modules }}
         with:
           result-encoding: json
           script: |
@@ -2284,12 +2309,23 @@ jobs:
 
       - *setupNode
 
-      # flowzonify, pinned in tools/package-lock.json. Advisory, like the check itself: if
-      # this fails, the report below warns that the caller workflow could not be checked.
-      - <<: *checkoutFlowzoneTools
+      # flowzonify, pinned in the flowzonify plugin's lockfile. Advisory, like the check
+      # itself: if this fails, the report below warns that the caller workflow could not be
+      # checked. flowzonify reads only fixed paths at the root of the workspace
+      # (.github/workflows/flowzone.yml, .github/actions/, package.json), so not .flowzone.
+      - <<: *checkoutFlowzone
         continue-on-error: true
-      - <<: *installFlowzoneTools
+        with:
+          <<: *checkoutFlowzoneWith
+          sparse-checkout: |
+            /.github/actions/flowzonify/
+      - <<: *excludeFlowzone
         continue-on-error: true
+      # https://github.com/product-os/flowzone/tree/master/.github/actions/flowzonify
+      - name: Install flowzonify
+        id: flowzonify_plugin
+        continue-on-error: true
+        uses: ./.flowzone/.github/actions/flowzonify
 
       # https://github.com/product-os/flowzonify
       # Runs the real transform and throws the result away: `changed` is what says whether
@@ -2638,19 +2674,18 @@ jobs:
           # renovate: datasource=node-version depName=node-22 packageName=node-22.x
           NODE_VERSION: 22.23.5
 
-      # check-engine, pinned in tools/package-lock.json
-      - *checkoutFlowzoneTools
-      - *installFlowzoneTools
-
-      - name: Patch check-engine
-        env:
-          NODE_MODULES: ${{ steps.npm_tools.outputs.node-modules }}
-        run: |
-          # check-engine bundles yargs with "type": "module"; its extensionless
-          # entrypoint then loads as ESM and breaks on its internal require().
-          yargs_pkg="${NODE_MODULES}/check-engine/node_modules/yargs/package.json"
-          [ -f "$yargs_pkg" ] || yargs_pkg="${NODE_MODULES}/yargs/package.json"
-          jq '(.type) = "commonjs"' "$yargs_pkg" > "$yargs_pkg.tmp" && mv "$yargs_pkg.tmp" "$yargs_pkg"
+      # check-engine, pinned in the check-engine plugin's lockfile, which also patches it to
+      # load. check-engine reads only package.json in the working directory.
+      - <<: *checkoutFlowzone
+        with:
+          <<: *checkoutFlowzoneWith
+          sparse-checkout: |
+            /.github/actions/check-engine/
+      - *excludeFlowzone
+      # https://github.com/product-os/flowzone/tree/master/.github/actions/check-engine
+      - name: Install check-engine
+        id: check_engine_plugin
+        uses: ./.flowzone/.github/actions/check-engine
 
       # https://www.npmjs.com/package/check-engine
       - &checkEngine
@@ -3367,60 +3402,26 @@ jobs:
       - *checkoutSubmodules
       - *updateVersionedTagRef
 
-      # The yaml parser, pinned in tools/package-lock.json, so a new upstream release cannot
-      # change what runs in this job
-      - *checkoutFlowzoneTools
-      - *installFlowzoneTools
+      # The CloudFormation plugin validates aws-cf-templates.{json,yaml,yml} with the yaml
+      # parser pinned in its own lockfile, so a new upstream release cannot change what runs
+      # in this job. It takes no secret: the stacks matrix below, which fetches with a token,
+      # stays in the workflow.
+      - <<: *checkoutFlowzone
+        with:
+          <<: *checkoutFlowzoneWith
+          sparse-checkout: |
+            /.github/actions/cloudformation/
+      - *excludeFlowzone
 
+      # https://github.com/product-os/flowzone/tree/master/.github/actions/cloudformation
+      # Outputs `enabled` ('true' or 'false') and `result` (the parsed file, as JSON).
       - name: Validate CloudFormation file(s)
         id: validate_files
         if: |
           contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'aws-cf-templates.yaml') ||
           contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'aws-cf-templates.yml') ||
           contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'aws-cf-templates.json')
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
-        env:
-          NODE_PATH: ${{ steps.npm_tools.outputs.node-modules }}
-        with:
-          result-encoding: json
-          script: |
-            const fs = require('fs');
-            const yaml = require('yaml');
-
-            try {
-              // Read JSON file if it exists, followed by YAML, followed by YML
-              let parsed;
-              if (fs.existsSync('aws-cf-templates.json')) {
-                parsed = JSON.parse(fs.readFileSync('aws-cf-templates.json', 'utf8'));
-              } else if (fs.existsSync('aws-cf-templates.yaml')) {
-                parsed = yaml.parse(fs.readFileSync('aws-cf-templates.yaml', 'utf8'));
-              } else if (fs.existsSync('aws-cf-templates.yml')) {
-                parsed = yaml.parse(fs.readFileSync('aws-cf-templates.yml', 'utf8'));
-              }
-              const hasStacks = parsed && parsed.stacks;
-
-              if (!hasStacks) {
-                core.warning('invalid YAML/JSON or no CloudFormation stacks?');
-                core.setOutput('enabled', 'false');
-                return;
-              }
-
-              // Check if this is an external PR
-              const isExternalPR = context.payload.pull_request.head.repo.full_name != context.payload.repository.full_name;
-
-              if (isExternalPR) {
-                core.warning('CloudFormation stacks are skipped for external contributions.');
-                core.setOutput('enabled', 'false');
-                return;
-              }
-
-              core.setOutput('enabled', 'true');
-              return parsed;
-
-            } catch (error) {
-              core.warning(`Failed to parse CloudFormation templates: ${error.message}`);
-              core.setOutput('enabled', 'false');
-            }
+        uses: ./.flowzone/.github/actions/cloudformation
 
       - name: Generate stacks matrix
         id: cloudformation_stacks

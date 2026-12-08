@@ -576,20 +576,33 @@ jobs:
           NODE_VERSION: 24.23.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - name: Checkout Flowzone tools
+      - name: Checkout Flowzone plugins
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ job.workflow_repository || 'job.workflow_repository-is-empty' }}
           ref: ${{ job.workflow_sha || 'job.workflow_sha-is-empty' }}
-          path: .flowzone-tools
-          sparse-checkout: |
-            tools
-            .github/actions
+          path: .flowzone
+          sparse-checkout-cone-mode: false
           token: ${{ github.token }}
           persist-credentials: false
-      - name: Install Flowzone npm tools
-        id: npm_tools
-        uses: ./.flowzone-tools/.github/actions/npm-tools
+          sparse-checkout: |
+            /.github/actions/versionist/
+      - name: Exclude Flowzone plugins from the caller's git
+        shell: bash --noprofile --norc -eo pipefail {0}
+        run: |
+          cd "${GITHUB_WORKSPACE}"
+          # The caller's checkout, at the root of the workspace, where /.flowzone/ is anchored
+          if [ "$(git rev-parse --show-toplevel)" != "$(pwd -P)" ]; then
+            echo "::error::Expected the caller's repository at ${GITHUB_WORKSPACE}"
+            exit 1
+          fi
+          exclude="$(git rev-parse --git-path info/exclude)"
+          mkdir -p "$(dirname "${exclude}")"
+          grep -qxF '/.flowzone/' "${exclude}" 2>/dev/null || echo '/.flowzone/' >>"${exclude}"
+          git check-ignore -q .flowzone/
+      - name: Install versionist
+        id: versionist_plugin
+        uses: ./.flowzone/.github/actions/versionist
       - name: Describe git state
         id: git_describe
         run: |
@@ -604,7 +617,7 @@ jobs:
         if: inputs.disable_versioning != true
         env:
           GH_TOKEN: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
-          NODE_MODULES: ${{ steps.npm_tools.outputs.node-modules }}
+          NODE_MODULES: ${{ steps.versionist_plugin.outputs.node-modules }}
         run: |
           if [ ! -f .versionbot/CHANGELOG.yml ]
           then
@@ -616,7 +629,7 @@ jobs:
         id: versionist
         env:
           GITHUB_TOKEN: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
-          NODE_PATH: ${{ steps.npm_tools.outputs.node-modules }}
+          NODE_PATH: ${{ steps.versionist_plugin.outputs.node-modules }}
         with:
           result-encoding: json
           script: |
@@ -1469,22 +1482,36 @@ jobs:
           NODE_VERSION: 24.23.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - name: Checkout Flowzone tools
+      - name: Checkout Flowzone plugins
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ job.workflow_repository || 'job.workflow_repository-is-empty' }}
           ref: ${{ job.workflow_sha || 'job.workflow_sha-is-empty' }}
-          path: .flowzone-tools
-          sparse-checkout: |
-            tools
-            .github/actions
+          path: .flowzone
+          sparse-checkout-cone-mode: false
           token: ${{ github.token }}
           persist-credentials: false
+          sparse-checkout: |
+            /.github/actions/flowzonify/
         continue-on-error: true
-      - name: Install Flowzone npm tools
-        id: npm_tools
-        uses: ./.flowzone-tools/.github/actions/npm-tools
+      - name: Exclude Flowzone plugins from the caller's git
+        shell: bash --noprofile --norc -eo pipefail {0}
+        run: |
+          cd "${GITHUB_WORKSPACE}"
+          # The caller's checkout, at the root of the workspace, where /.flowzone/ is anchored
+          if [ "$(git rev-parse --show-toplevel)" != "$(pwd -P)" ]; then
+            echo "::error::Expected the caller's repository at ${GITHUB_WORKSPACE}"
+            exit 1
+          fi
+          exclude="$(git rev-parse --git-path info/exclude)"
+          mkdir -p "$(dirname "${exclude}")"
+          grep -qxF '/.flowzone/' "${exclude}" 2>/dev/null || echo '/.flowzone/' >>"${exclude}"
+          git check-ignore -q .flowzone/
         continue-on-error: true
+      - name: Install flowzonify
+        id: flowzonify_plugin
+        continue-on-error: true
+        uses: ./.flowzone/.github/actions/flowzonify
       - name: Check the caller workflow
         continue-on-error: true
         shell: bash --noprofile --norc -eo pipefail -x {0}
@@ -1882,29 +1909,33 @@ jobs:
           NODE_VERSION: 22.23.5
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - name: Checkout Flowzone tools
+      - name: Checkout Flowzone plugins
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ job.workflow_repository || 'job.workflow_repository-is-empty' }}
           ref: ${{ job.workflow_sha || 'job.workflow_sha-is-empty' }}
-          path: .flowzone-tools
-          sparse-checkout: |
-            tools
-            .github/actions
+          path: .flowzone
+          sparse-checkout-cone-mode: false
           token: ${{ github.token }}
           persist-credentials: false
-      - name: Install Flowzone npm tools
-        id: npm_tools
-        uses: ./.flowzone-tools/.github/actions/npm-tools
-      - name: Patch check-engine
-        env:
-          NODE_MODULES: ${{ steps.npm_tools.outputs.node-modules }}
+          sparse-checkout: |
+            /.github/actions/check-engine/
+      - name: Exclude Flowzone plugins from the caller's git
+        shell: bash --noprofile --norc -eo pipefail {0}
         run: |
-          # check-engine bundles yargs with "type": "module"; its extensionless
-          # entrypoint then loads as ESM and breaks on its internal require().
-          yargs_pkg="${NODE_MODULES}/check-engine/node_modules/yargs/package.json"
-          [ -f "$yargs_pkg" ] || yargs_pkg="${NODE_MODULES}/yargs/package.json"
-          jq '(.type) = "commonjs"' "$yargs_pkg" > "$yargs_pkg.tmp" && mv "$yargs_pkg.tmp" "$yargs_pkg"
+          cd "${GITHUB_WORKSPACE}"
+          # The caller's checkout, at the root of the workspace, where /.flowzone/ is anchored
+          if [ "$(git rev-parse --show-toplevel)" != "$(pwd -P)" ]; then
+            echo "::error::Expected the caller's repository at ${GITHUB_WORKSPACE}"
+            exit 1
+          fi
+          exclude="$(git rev-parse --git-path info/exclude)"
+          mkdir -p "$(dirname "${exclude}")"
+          grep -qxF '/.flowzone/' "${exclude}" 2>/dev/null || echo '/.flowzone/' >>"${exclude}"
+          git check-ignore -q .flowzone/
+      - name: Install check-engine
+        id: check_engine_plugin
+        uses: ./.flowzone/.github/actions/check-engine
       - name: Check engine
         id: check_engine_22
         run: |
@@ -2800,69 +2831,37 @@ jobs:
           SHA: ${{ needs.versioned_source.outputs.tag_sha }}
         run: |
           git update-ref "refs/tags/${TAG}" "${SHA}"
-      - name: Checkout Flowzone tools
+      - name: Checkout Flowzone plugins
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ job.workflow_repository || 'job.workflow_repository-is-empty' }}
           ref: ${{ job.workflow_sha || 'job.workflow_sha-is-empty' }}
-          path: .flowzone-tools
-          sparse-checkout: |
-            tools
-            .github/actions
+          path: .flowzone
+          sparse-checkout-cone-mode: false
           token: ${{ github.token }}
           persist-credentials: false
-      - name: Install Flowzone npm tools
-        id: npm_tools
-        uses: ./.flowzone-tools/.github/actions/npm-tools
+          sparse-checkout: |
+            /.github/actions/cloudformation/
+      - name: Exclude Flowzone plugins from the caller's git
+        shell: bash --noprofile --norc -eo pipefail {0}
+        run: |
+          cd "${GITHUB_WORKSPACE}"
+          # The caller's checkout, at the root of the workspace, where /.flowzone/ is anchored
+          if [ "$(git rev-parse --show-toplevel)" != "$(pwd -P)" ]; then
+            echo "::error::Expected the caller's repository at ${GITHUB_WORKSPACE}"
+            exit 1
+          fi
+          exclude="$(git rev-parse --git-path info/exclude)"
+          mkdir -p "$(dirname "${exclude}")"
+          grep -qxF '/.flowzone/' "${exclude}" 2>/dev/null || echo '/.flowzone/' >>"${exclude}"
+          git check-ignore -q .flowzone/
       - name: Validate CloudFormation file(s)
         id: validate_files
         if: |
           contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'aws-cf-templates.yaml') ||
           contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'aws-cf-templates.yml') ||
           contains(fromJSON(needs.file_list.outputs.workdir || '[]'), 'aws-cf-templates.json')
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
-        env:
-          NODE_PATH: ${{ steps.npm_tools.outputs.node-modules }}
-        with:
-          result-encoding: json
-          script: |
-            const fs = require('fs');
-            const yaml = require('yaml');
-
-            try {
-              // Read JSON file if it exists, followed by YAML, followed by YML
-              let parsed;
-              if (fs.existsSync('aws-cf-templates.json')) {
-                parsed = JSON.parse(fs.readFileSync('aws-cf-templates.json', 'utf8'));
-              } else if (fs.existsSync('aws-cf-templates.yaml')) {
-                parsed = yaml.parse(fs.readFileSync('aws-cf-templates.yaml', 'utf8'));
-              } else if (fs.existsSync('aws-cf-templates.yml')) {
-                parsed = yaml.parse(fs.readFileSync('aws-cf-templates.yml', 'utf8'));
-              }
-              const hasStacks = parsed && parsed.stacks;
-
-              if (!hasStacks) {
-                core.warning('invalid YAML/JSON or no CloudFormation stacks?');
-                core.setOutput('enabled', 'false');
-                return;
-              }
-
-              // Check if this is an external PR
-              const isExternalPR = context.payload.pull_request.head.repo.full_name != context.payload.repository.full_name;
-
-              if (isExternalPR) {
-                core.warning('CloudFormation stacks are skipped for external contributions.');
-                core.setOutput('enabled', 'false');
-                return;
-              }
-
-              core.setOutput('enabled', 'true');
-              return parsed;
-
-            } catch (error) {
-              core.warning(`Failed to parse CloudFormation templates: ${error.message}`);
-              core.setOutput('enabled', 'false');
-            }
+        uses: ./.flowzone/.github/actions/cloudformation
       - name: Generate stacks matrix
         id: cloudformation_stacks
         if: steps.validate_files.outputs.enabled == 'true'

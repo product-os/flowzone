@@ -26,16 +26,22 @@
 			}
 		},
 		{
-			"description": "npm tools that Flowzone jobs install from tools/package-lock.json: exact versions, and only once they are 3 days old",
-			"matchFileNames": ["tools/package.json"],
+			"description": "npm tools that Flowzone plugins (.github/actions/<plugin>) install from their own package-lock.json: exact versions, and only once they are 3 days old",
+			"matchFileNames": [".github/actions/**/package.json"],
 			"minimumReleaseAge": "3 days",
 			"internalChecksFilter": "strict",
 			"rangeStrategy": "pin"
 		},
 		{
-			"description": "Lock file maintenance is only for tools/package-lock.json",
+			"description": "One pull request per npm tool, for every Flowzone plugin that pins it",
+			"matchFileNames": [".github/actions/**/package.json"],
+			"matchUpdateTypes": ["major", "minor", "patch"],
+			"groupName": "{{{depName}}}"
+		},
+		{
+			"description": "Lock file maintenance is only for the Flowzone plugins' lockfiles",
 			"matchUpdateTypes": ["lockFileMaintenance"],
-			"matchFileNames": ["!tools/**"],
+			"matchFileNames": ["!.github/actions/**"],
 			"enabled": false
 		},
 		{
