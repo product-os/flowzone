@@ -1,4 +1,46 @@
 - commits:
+    - subject: Keep push runs from evicting the merged-PR run
+      hash: 2e1dcc2dda59d2ba376532dc6a740032ea9a62d9
+      body: |
+        A merged pull_request run and a push to the default branch both used the
+        concurrency group `<workflow>-refs/heads/<base>`, and GitHub keeps one
+        pending run per group, cancelling the older one. When a PR merged while
+        another run held that group, its pull_request run (which versions and
+        finalizes an internal merge) could be cancelled by its own push run, or
+        by the push of an earlier merge's versioned commit, which then skip as
+        internal merges and Flowzone pushes. The release was then never
+        finalized.
+
+        The group now includes the event name, so merged-PR runs and push runs
+        queue separately. Open PRs still cancel their own in-progress runs.
+        Merged-PR runs (including vetoed fork-merge closes) still queue behind
+        each other, as do push runs.
+
+        A merged-PR run can now run at the same time as push runs on the
+        default branch, which it used to wait for (or evict):
+        - fork-merge push runs, which also version and update the base branch;
+        - internal-merge push runs, which run versioned_source (writing only
+          unreferenced commit and tag objects), the SBOM jobs and a caller's
+          custom_always;
+        - direct pushes, which also run balena_publish and website_publish.
+        On master the base branch update uses `force: true`, so a merged-PR run
+        could then rewind a fork merge that a concurrent push run just
+        versioned. This must land together with or after the change that stops
+        force-updating the base branch (audit/non-force-ref-update).
+
+        Tests: test/concurrency.test.mjs evaluates the concurrency group and
+        cancel-in-progress with GitHub's expression evaluator. The group cases
+        fail without this fix. It adds test/actions.mjs, shared helpers for
+        evaluating expressions and running bash steps as the runner does.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.84
+  title: ""
+  date: 2026-12-08T15:18:46.753Z
+- commits:
     - subject: Match file_list entries exactly instead of as substrings
       hash: 75367ab8c1b5d793d89fc4a54dca1586f672df1e
       body: |
