@@ -1,4 +1,30 @@
 - commits:
+    - subject: Check for missing secrets without interpolating them into the script
+      hash: bd24a2f20b2736b7ee979ce164279c1c5ffe8378
+      body: |
+        "Reject missing secrets" expanded the first non-empty secret inside a
+        single-quoted shell string. A secret containing `'` broke the script,
+        and a crafted value could run arbitrary commands.
+
+        The step now gets only whether any of the three secrets is set, as a
+        `true`/`false` env var, so no secret value reaches the script. It still
+        fails exactly when all three are empty.
+
+        Tests: test/reject-missing-secrets.test.mjs runs the step with its
+        `HAS_SECRET` expression evaluated by GitHub's expression evaluator for
+        unset, empty and each single secret, and with a secret holding shell
+        syntax, which runs without this fix. It adds test/actions.mjs, shared
+        helpers for evaluating expressions and running bash steps as the runner
+        does.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.87
+  title: ""
+  date: 2026-12-08T15:45:35.205Z
+- commits:
     - subject: Fix the unsupported platform check when publishing platform tags
       hash: 7625bb33c1fe9cc4175ee775288830d86ff6217c
       body: |
