@@ -1,4 +1,34 @@
 - commits:
+    - subject: Only pass exact `docker-bake` file names to bake
+      hash: d60b9e4530495263edf97a5f52223fe4651ae955
+      body: |
+        is_docker picked the bake files from the root file list with an
+        unanchored regex, so any name containing `docker-bake.hcl`,
+        `docker-bake.json` or their `.override` forms matched, e.g.
+        `docker-bake.hcl.example`, `docker-bake.json.bak` or
+        `old-docker-bake.hcl`. Each was passed to `docker buildx bake -f` as
+        another bake definition. The names also went unquoted into the
+        `execSync` shell command line, so a file named e.g.
+        `$(cmd)docker-bake.hcl`, which a fork PR can add, ran `cmd` in
+        is_docker.
+
+        Anchor the regex so only `docker-bake.{json,hcl}` and
+        `docker-bake.override.{json,hcl}` match.
+
+        Tests: test/bake-file-match.test.mjs runs the step with a stub docker:
+        only exact bake file names reach the bake command, and a `$(...)` in a
+        file name doesn't run. Both fail without this fix. It adds
+        test/actions.mjs, shared helpers for evaluating expressions and running
+        bash steps as the runner does.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.85
+  title: ""
+  date: 2026-12-08T15:24:36.769Z
+- commits:
     - subject: Keep push runs from evicting the merged-PR run
       hash: 2e1dcc2dda59d2ba376532dc6a740032ea9a62d9
       body: |
