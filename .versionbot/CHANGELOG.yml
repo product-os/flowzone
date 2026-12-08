@@ -1,4 +1,38 @@
 - commits:
+    - subject: Classify a merged PR from a deleted fork as a fork merge
+      hash: 49ad677e02fa0739455b347f52849f8c1745a235
+      body: >
+        The push-lane "Classify push merge" step read
+        merged.head.repo.full_name.
+
+        GitHub reports head.repo as null once the head repository is deleted,
+
+        which contributors often do before their PR is merged, so the step threw
+
+        a TypeError. That failed event_types and with it the whole run, so the
+
+        fork merge was never versioned or published.
+
+
+        Treat a missing head repository as a fork: an internal branch's
+
+        repository is this repository, which cannot have been deleted.
+
+
+        Tests: test/classify-push-merge.test.mjs runs the step for internal,
+
+        fork, deleted-fork and direct pushes. The deleted-fork case fails
+
+        without this fix.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+      nested: []
+  version: 23.4.97
+  title: ""
+  date: 2026-12-08T23:34:49.372Z
+- commits:
     - subject: Update the Docker Hub description on fork merges too
       hash: 2791146d63093468103698451b33dbf023668f6f
       body: |
