@@ -1,0 +1,25 @@
+# https://docs.github.com/en/actions/creating-actions/creating-a-composite-action
+#
+# Flowzone plugin: installs flowzonify for the check_config job, pinned in this folder's
+# package-lock.json, and puts it on PATH.
+#
+# Like every Flowzone plugin, this is not one of the custom actions that Flowzone runs from a
+# caller's repository. Jobs check out Flowzone itself into .flowzone, sparse, at the commit of
+# the running workflow, and use the plugin from there (see `checkoutFlowzone` in flowzone.yml).
+# It takes no inputs and must never be given a secret.
+name: "Flowzone flowzonify"
+description: "Install flowzonify from this folder's lockfile, and put it on PATH"
+runs:
+  using: "composite"
+  steps:
+    # Exactly what the lockfile pins, checked against its integrity hashes, with no install
+    # script. --no-workspaces keeps npm in this folder: otherwise a package.json in the
+    # caller's checkout, whose `workspaces` cover this path, would become the project.
+    - name: Install flowzonify
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        npm ci --ignore-scripts --no-workspaces --no-audit --no-fund
+        npm ls --depth=0 --no-workspaces
+        echo "${PWD}/node_modules/.bin" >>"${GITHUB_PATH}"
