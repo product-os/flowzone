@@ -4,3 +4,5 @@ paths:
     ignore:
       # actionlint 1.7.12 does not know concurrency.queue
       - 'unexpected key "queue" for "concurrency" section'
+      # actionlint 1.7.12 does not know job.workflow_repository or job.workflow_sha
+      - 'property "workflow_(repository|sha)" is not defined in object type'

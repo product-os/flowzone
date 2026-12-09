@@ -1,0 +1,53 @@
+# https://docs.github.com/en/actions/creating-actions/creating-a-composite-action
+#
+# Flowzone plugin: installs versionist and balena-versionist for the versioned_source job,
+# pinned in this folder's package-lock.json, and puts them on PATH. Only needed when
+# versioning is enabled: semver, which git_describe always runs, is the semver plugin.
+# Steps that require() them, or run versionist's scripts, read the `node-modules` output.
+#
+# Like every Flowzone plugin, this is not one of the custom actions that Flowzone runs from a
+# caller's repository. Jobs check out Flowzone itself into .flowzone, sparse, at the commit of
+# the running workflow, and use the plugin from there (see `checkoutFlowzone` in flowzone.yml).
+# It takes no inputs and must never be given a secret.
+name: "Flowzone versionist"
+description: "Install versionist and balena-versionist from this folder's lockfile, and put them on PATH"
+outputs:
+  node-modules:
+    description: "This plugin's node_modules directory, for NODE_PATH"
+    value: ${{ steps.install.outputs.node-modules }}
+runs:
+  using: "composite"
+  steps:
+    # npm's content-addressed download cache, never node_modules: npm ci checks every package
+    # it reads from this cache against the lockfile's integrity hash, and fetches it again if
+    # it does not match. Keyed on the lockfile, so an update starts a new cache.
+    - name: Locate the npm cache
+      id: npm_cache
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        echo "path=$(npm config get cache --no-workspaces)/_cacache" >>"${GITHUB_OUTPUT}"
+        lock="$(node -p "require('crypto').createHash('sha256').update(require('fs').readFileSync('package-lock.json')).digest('hex')")"
+        echo "key=flowzone-versionist-npm-${RUNNER_OS}-${lock}" >>"${GITHUB_OUTPUT}"
+
+    # https://github.com/actions/cache
+    - name: Cache npm downloads
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.npm_cache.outputs.path }}
+        key: ${{ steps.npm_cache.outputs.key }}
+
+    # Exactly what the lockfile pins, checked against its integrity hashes, with no install
+    # script. --no-workspaces keeps npm in this folder: otherwise a package.json in the
+    # caller's checkout, whose `workspaces` cover this path, would become the project.
+    - name: Install versionist
+      id: install
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        npm ci --ignore-scripts --no-workspaces --no-audit --no-fund
+        npm ls --depth=0 --no-workspaces
+        echo "${PWD}/node_modules/.bin" >>"${GITHUB_PATH}"
+        echo "node-modules=${PWD}/node_modules" >>"${GITHUB_OUTPUT}"

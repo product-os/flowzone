@@ -1,14 +1,20 @@
-// is_cloudformation installs its YAML parser pinned by content, and holds no org-wide
-// credential (app key, app token or FLOWZONE_TOKEN) unless the repository has submodules.
+// is_cloudformation validates its templates with Flowzone's CloudFormation plugin, which takes
+// no credential, and holds no org-wide credential (app key, app token or FLOWZONE_TOKEN) unless the repository has
+// submodules.
 import { describe, it } from "node:test";
 import { expect } from "chai";
-import { condition, interpolate, runBashStep, stubCommands } from "./actions.mjs";
-import { findStep, workflow } from "./workflow.mjs";
+import { condition, interpolate } from "./actions.mjs";
+import { findStep, isFlowzoneCheckout, pluginStep, workflow } from "./workflow.mjs";
 
 const job = "is_cloudformation";
-const install = findStep(job, (s) => s.name === "Install yaml module");
+const steps = workflow.jobs[job].steps;
 const decode = findStep(job, (s) => s.id === "decode");
-const checkout = findStep(job, (s) => s.uses?.startsWith("actions/checkout@"));
+// The caller's checkout, not the one of Flowzone's tools
+const checkout = findStep(
+	job,
+	(s) => s.uses?.startsWith("actions/checkout@") && !isFlowzoneCheckout(s),
+);
+const validate = findStep(job, (s) => s.id === "validate_files");
 const stacks = findStep(job, (s) => s.id === "cloudformation_stacks");
 
 const context = (hasSubmodules) => ({
@@ -19,21 +25,15 @@ const context = (hasSubmodules) => ({
 });
 
 describe("is_cloudformation", () => {
-	it("installs an exact yaml version, checked against a pinned checksum, without scripts", () => {
-		expect(install.env.YAML_VERSION).to.match(/^\d+\.\d+\.\d+$/);
-		expect(install.env.YAML_SHA512).to.match(/^[0-9a-f]{128}$/);
-		expect(install.run).to.include("--ignore-scripts");
-		expect(install.run).to.include('if [ "${sha512}" != "${YAML_SHA512}" ]; then');
-		expect(install.run).not.to.match(/npm (install|i|exec)\b|npx/);
+	it("validates the templates with Flowzone's CloudFormation plugin, passing it nothing", () => {
+		expect(validate).to.equal(pluginStep(job, "cloudformation"));
+		expect(validate.with).to.equal(undefined);
+		expect(validate.env).to.equal(undefined);
 	});
 
-	it("fails the install when the tarball does not match the checksum", () => {
-		// Stands in for a registry that serves other content for the pinned version
-		const npm = stubCommands({
-			npm: 'echo tampered >"yaml-${YAML_VERSION}.tgz"',
-		});
-		const { status } = runBashStep(job, install, { path: [npm] });
-		expect(status).to.not.equal(0);
+	it("does not set NODE_PATH for the whole job", () => {
+		const runs = steps.map((s) => s.run ?? "").join("\n");
+		expect(runs).not.to.include("NODE_PATH");
 	});
 
 	describe("without submodules", () => {
