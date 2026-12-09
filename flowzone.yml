@@ -3503,6 +3503,8 @@ jobs:
 
       # https://github.com/product-os/flowzone/tree/master/.github/actions/cloudformation
       # Outputs `enabled` ('true' or 'false') and `result` (the parsed file, as JSON).
+      # Enabled only for a pull request from this repository: pushes and external
+      # contributions are skipped with a warning.
       - name: Validate CloudFormation file(s)
         id: validate_files
         if: |
@@ -5874,7 +5876,8 @@ jobs:
       - is_cloudformation
       - cloudformation_test
     # cloudformation_finalize executes the change sets cloudformation_test creates, so on the
-    # fork-merge push (same run) it must wait for cloudformation_test. On internal merges the
+    # fork-merge push (same run) it must wait for cloudformation_test. That path is dormant
+    # while is_cloudformation skips pushes (see docs/trust-boundary.md). On internal merges the
     # change sets were created in the open-PR run and cloudformation_test is skipped, so
     # tolerate skipped (but not failed) needs.
     if: |

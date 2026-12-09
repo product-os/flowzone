@@ -10,7 +10,7 @@ import { describe, it } from "node:test";
 import { expect } from "chai";
 import { parse } from "yaml";
 import { interpolate } from "./actions.mjs";
-import { pluginStep, runGithubScript, workflow } from "./workflow.mjs";
+import { findStep, pluginStep, runGithubScript, workflow } from "./workflow.mjs";
 
 const job = workflow.jobs.is_cloudformation;
 const action = parse(
@@ -20,9 +20,19 @@ const validate = action.runs.steps.find((s) => s.uses?.startsWith("actions/githu
 // A yaml module that stands in for the plugin's node_modules: the repository's own
 const NODE_MODULES = fileURLToPath(new URL("../node_modules", import.meta.url));
 
-const pullRequest = (headRepo, baseRepo = "org/repo") => ({
-	pull_request: { head: { repo: { full_name: headRepo } } },
-	repository: { full_name: baseRepo },
+const MERGE_SHA = "2222222222222222222222222222222222222222";
+
+const pullRequest = (headRepo, pr = {}) => ({
+	pull_request: { head: { repo: { full_name: headRepo } }, ...pr },
+	repository: { full_name: "org/repo" },
+});
+
+// A push carries no pull_request. From the payload alone, a fork merge (event_types'
+// fork_merge) looks like any other push.
+const push = (ref = "refs/heads/master") => ({
+	ref,
+	head_commit: { id: MERGE_SHA },
+	repository: { full_name: "org/repo" },
 });
 
 // Runs the plugin's script in a checkout holding `files`, and returns its outputs, warnings
@@ -125,18 +135,6 @@ describe("the CloudFormation plugin", () => {
 		expect(run.warnings[0]).to.match(/^Failed to parse CloudFormation templates: /);
 	});
 
-	it("skips stacks for a pull request from another repository", async () => {
-		const run = await validateIn(
-			{ "aws-cf-templates.yml": STACKS_YAML },
-			pullRequest("fork/repo"),
-		);
-		expect(run.outputs.enabled).to.equal("false");
-		expect(run.result).to.equal(undefined);
-		expect(run.warnings).to.deep.equal([
-			"CloudFormation stacks are skipped for external contributions.",
-		]);
-	});
-
 	it("does not load a yaml module from the caller's checkout", async () => {
 		const run = await validateIn({
 			"aws-cf-templates.yml": STACKS_YAML,
@@ -144,5 +142,42 @@ describe("the CloudFormation plugin", () => {
 			"node_modules/yaml/index.js": "exports.parse = () => ({ stacks: [{ name: 'decoy' }] });",
 		});
 		expect(run.result).to.deep.equal({ stacks: [{ name: "one", template: "one.yml" }] });
+	});
+
+	describe("for each event that runs it", () => {
+		const EXTERNAL = "CloudFormation stacks are skipped for external contributions.";
+		const PUSH = `CloudFormation stacks are skipped for the merged commit ${MERGE_SHA} on the push lane: for now they run on pull request events only.`;
+		const NO_HEAD =
+			"CloudFormation stacks are skipped: the event has no head commit, from a pull request or a push.";
+
+		// [description, payload, warning, or none when enabled]
+		for (const [description, payload, warning] of [
+			["a pull request from this repository", pullRequest("org/repo")],
+			["a merged pull request from this repository", pullRequest("org/repo", { merged: true })],
+			["a pull request from another repository", pullRequest("fork/repo"), EXTERNAL],
+			["a merged pull request from another repository", pullRequest("fork/repo", { merged: true }), EXTERNAL],
+			["a pull request from a deleted fork", pullRequest("org/repo", { head: { repo: null } }), EXTERNAL],
+			["a push to the default branch, a fork merge or not", push(), PUSH],
+			["a tag push", push("refs/tags/v1.2.3"), PUSH],
+			["a push that deletes a ref", { ...push(), head_commit: null }, NO_HEAD],
+			["a payload with no head at all", { repository: { full_name: "org/repo" } }, NO_HEAD],
+		]) {
+			it(`${warning ? "skips" : "enables"} stacks for ${description}`, async () => {
+				const run = await validateIn({ "aws-cf-templates.yml": STACKS_YAML }, payload);
+				expect(run.outputs.enabled).to.equal(warning ? "false" : "true");
+				expect(run.result).to.deep.equal(
+					warning ? undefined : { stacks: [{ name: "one", template: "one.yml" }] },
+				);
+				expect(run.warnings).to.deep.equal(warning ? [warning] : []);
+			});
+		}
+
+		// The plugin reads the head from the same fields as the stacks matrix: keep them in step
+		it("matches HEAD_SHA in the stacks matrix", () => {
+			const stacks = findStep("is_cloudformation", (s) => s.id === "cloudformation_stacks");
+			expect(stacks.env.HEAD_SHA).to.equal(
+				"${{ github.event.pull_request.head.sha || github.event.head_commit.id }}",
+			);
+		});
 	});
 });
