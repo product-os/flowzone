@@ -20,10 +20,31 @@ const validate = action.runs.steps.find((s) => s.uses?.startsWith("actions/githu
 // A yaml module that stands in for the plugin's node_modules: the repository's own
 const NODE_MODULES = fileURLToPath(new URL("../node_modules", import.meta.url));
 
-const pullRequest = (headRepo, baseRepo = "org/repo") => ({
-	pull_request: { head: { repo: { full_name: headRepo } } },
+const HEAD_SHA = "1111111111111111111111111111111111111111";
+const MERGE_SHA = "2222222222222222222222222222222222222222";
+
+const pullRequest = (headRepo, baseRepo = "org/repo", extra = {}) => ({
+	action: "opened",
+	pull_request: { head: { repo: { full_name: headRepo }, sha: HEAD_SHA }, ...extra },
 	repository: { full_name: baseRepo },
 });
+
+const mergedPullRequest = (headRepo) => ({
+	...pullRequest(headRepo, "org/repo", { merged: true, state: "closed" }),
+	action: "closed",
+});
+
+// A push carries no pull_request: its head is the pushed commit, in the repository itself.
+// From the payload alone, a fork merge (event_types' fork_merge) and any other push look the
+// same apart from the commit.
+const push = (ref = "refs/heads/master", message = "Merge pull request from fork/repo") => ({
+	ref,
+	after: MERGE_SHA,
+	head_commit: { id: MERGE_SHA, message },
+	repository: { full_name: "org/repo", default_branch: "master" },
+});
+
+const PUSH_SKIP = `CloudFormation stacks are skipped for the merged commit ${MERGE_SHA} on the push lane: for now they run on pull request events only.`;
 
 // Runs the plugin's script in a checkout holding `files`, and returns its outputs, warnings
 // and return value
@@ -36,11 +57,13 @@ const validateIn = async (files, payload = pullRequest("org/repo")) => {
 		}
 		const outputs = {};
 		const warnings = [];
+		const infos = [];
 		const core = {
 			setOutput: (name, value) => {
 				outputs[name] = value;
 			},
 			warning: (message) => warnings.push(message),
+			info: (message) => infos.push(message),
 		};
 		const result = await runGithubScript(validate, {
 			core,
@@ -48,7 +71,7 @@ const validateIn = async (files, payload = pullRequest("org/repo")) => {
 			env: { NODE_MODULES },
 			cwd,
 		});
-		return { outputs, warnings, result };
+		return { outputs, warnings, infos, result };
 	} finally {
 		rmSync(cwd, { recursive: true, force: true });
 	}
@@ -144,5 +167,88 @@ describe("the CloudFormation plugin", () => {
 			"node_modules/yaml/index.js": "exports.parse = () => ({ stacks: [{ name: 'decoy' }] });",
 		});
 		expect(run.result).to.deep.equal({ stacks: [{ name: "one", template: "one.yml" }] });
+	});
+
+	describe("for each event that runs it", () => {
+		const files = { "aws-cf-templates.yml": STACKS_YAML };
+		const parsed = { stacks: [{ name: "one", template: "one.yml" }] };
+
+		it("enables stacks for a pull request from this repository, at its head", async () => {
+			const run = await validateIn(files, pullRequest("org/repo"));
+			expect(run.outputs.enabled).to.equal("true");
+			expect(run.result).to.deep.equal(parsed);
+			expect(run.warnings).to.deep.equal([]);
+			expect(run.infos).to.deep.equal([
+				`CloudFormation stacks are enabled for the pull request head ${HEAD_SHA} in org/repo.`,
+			]);
+		});
+
+		it("enables stacks for a merged pull request from this repository, for cloudformation_finalize", async () => {
+			const run = await validateIn(files, mergedPullRequest("org/repo"));
+			expect(run.outputs.enabled).to.equal("true");
+			expect(run.result).to.deep.equal(parsed);
+			expect(run.warnings).to.deep.equal([]);
+			expect(run.infos).to.deep.equal([
+				`CloudFormation stacks are enabled for the merged pull request head ${HEAD_SHA} in org/repo.`,
+			]);
+		});
+
+		for (const [description, payload] of [
+			["an open pull request from another repository", pullRequest("fork/repo")],
+			["a merged pull request from another repository", mergedPullRequest("fork/repo")],
+			[
+				"a pull request whose head repository was deleted",
+				{ ...pullRequest("org/repo"), pull_request: { head: { repo: null, sha: HEAD_SHA } } },
+			],
+		]) {
+			it(`skips stacks, as an external contribution, for ${description}`, async () => {
+				const run = await validateIn(files, payload);
+				expect(run.outputs.enabled).to.equal("false");
+				expect(run.result).to.equal(undefined);
+				expect(run.warnings).to.deep.equal([
+					"CloudFormation stacks are skipped for external contributions.",
+				]);
+			});
+		}
+
+		for (const [description, payload] of [
+			["the push of a fork merge", push()],
+			["an ordinary push to the default branch", push("refs/heads/master", "Direct commit")],
+			["a tag push", push("refs/tags/v1.2.3", "v1.2.3")],
+		]) {
+			it(`skips stacks on purpose, as a merged commit, for ${description}`, async () => {
+				const run = await validateIn(files, payload);
+				expect(run.outputs.enabled).to.equal("false");
+				expect(run.result).to.equal(undefined);
+				expect(run.warnings).to.deep.equal([PUSH_SKIP]);
+				expect(run.infos).to.deep.equal([]);
+			});
+		}
+
+		for (const [description, payload] of [
+			["a payload with no head at all", { repository: { full_name: "org/repo" } }],
+			[
+				"a push that deletes a ref",
+				{ ...push(), after: "0000000000000000000000000000000000000000", head_commit: null },
+			],
+		]) {
+			it(`skips stacks, with a reason, for ${description}`, async () => {
+				const run = await validateIn(files, payload);
+				expect(run.outputs.enabled).to.equal("false");
+				expect(run.result).to.equal(undefined);
+				expect(run.warnings).to.deep.equal([
+					"CloudFormation stacks are skipped: the event has no head commit, from a pull request or a push.",
+				]);
+			});
+		}
+
+		it("takes the head from the same event fields as the stacks matrix", () => {
+			const stacks = job.steps.find((s) => s.id === "cloudformation_stacks");
+			expect(stacks.env.HEAD_SHA).to.equal(
+				"${{ github.event.pull_request.head.sha || github.event.head_commit.id }}",
+			);
+			expect(validate.with.script).to.include("payload.pull_request.head?.sha");
+			expect(validate.with.script).to.include("payload.head_commit.id");
+		});
 	});
 });

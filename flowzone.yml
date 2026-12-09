@@ -3420,6 +3420,10 @@ jobs:
 
       # https://github.com/product-os/flowzone/tree/master/.github/actions/cloudformation
       # Outputs `enabled` ('true' or 'false') and `result` (the parsed file, as JSON).
+      # It decides from the event payload alone, taking the head from pull_request.head or, on
+      # push, from head_commit as HEAD_SHA below does. Stacks are enabled for an open or merged
+      # pull request from this repository, and skipped, with a warning saying why, for an
+      # external contribution and for a pushed (merged) commit, such as a fork merge.
       - name: Validate CloudFormation file(s)
         id: validate_files
         if: |
