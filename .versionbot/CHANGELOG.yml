@@ -1,4 +1,51 @@
 - commits:
+    - subject: Pin the yaml parser in is_cloudformation and drop org credentials
+      hash: 6d8ae423260df673484dd40c97c059c9c8218f52
+      body: >
+        is_cloudformation ran `npm install -g yaml` with no version, no
+        integrity
+
+        check and install scripts enabled, so each run executed whatever yaml's
+
+        `latest` tag pointed to. That code ran in the same job as the decoded
+
+        app key and before a step that passed FLOWZONE_TOKEN to git.
+
+
+        The job now downloads yaml 2.9.1 with `npm pack --ignore-scripts`,
+
+        checks it against a pinned SHA-512 (the same integrity as
+
+        package-lock.json), and extracts it into RUNNER_TEMP without running
+
+        npm install. A new upstream release no longer changes what runs.
+
+
+        Without submodules, the job also no longer decodes the app key or uses
+
+        FLOWZONE_TOKEN. The checkout and the diff fetch use github.token
+
+        instead. Repositories with submodules keep the app token or
+
+        FLOWZONE_TOKEN that private submodules need.
+
+
+        Tests: test/cloudformation-credentials.test.mjs checks the pin. It
+
+        checks that a tarball with the wrong checksum fails the step, and that
+
+        no org-wide credential is used without submodules.
+      footer:
+        Change-type: patch
+        change-type: patch
+        Claude-Session: https://claude.ai/code/session_0166rPqx4AhF8zGjt6urzL8u
+        claude-session: https://claude.ai/code/session_0166rPqx4AhF8zGjt6urzL8u
+      author: Claude
+      nested: []
+  version: 23.4.104
+  title: ""
+  date: 2026-12-09T19:54:21.909Z
+- commits:
     - subject: Update dependency node-26 to v26.15.0
       hash: 645f5e6ebdcd2393078ec12f50ccb721c85bc8ad
       body: |
