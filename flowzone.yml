@@ -3817,10 +3817,10 @@ jobs:
 
     steps:
       - *decodePrivateKey
+      # Read-only token for the cross-run artifact lookup; publishing uses NPM_TOKEN.
       - <<: *getGitHubAppToken
         with:
           <<: *getGitHubAppTokenWith
-          permission-contents: read
           permission-actions: read
 
       # On the fork-merge push the artifact was rebuilt in this same run (a fork PR's own
@@ -3833,21 +3833,65 @@ jobs:
           name: npm-${{ github.event.head_commit.id }}
 
       # Internal merges and tag pushes promote the artifact built in the open-PR (or tag) run,
-      # so look it up cross-run by commit sha.
-      # https://github.com/dawidd6/action-download-artifact
+      # so look it up cross-run by commit sha: the newest successful run of this workflow for
+      # SHA from this repository (not a fork) with unexpired artifacts whose name matches the
+      # NAME regex. First-party actions only: this job also holds NPM_TOKEN.
       # TODO: what if this is a tag event and PR artifacts do not exist?
+      - name: Find npm artifact from last run
+        id: npm_last_run
+        if: github.event_name != 'push' || needs.event_types.outputs.fork_merge != 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.event.head_commit.id }}
+          # The name npm_test uploads. Optionally match version suffix in the format -v22.13.1
+          # or -22.x as we used to include a version suffix on draft artifacts.
+          NAME: ^npm-${{ github.event.pull_request.head.sha || github.event.head_commit.id }}(-v[0-9]+\.[0-9]+\.[0-9]+|-[0-9][0-9]\.x)?$
+        with:
+          github-token: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
+          script: &findArtifactsFromLastRun |
+            const { owner, repo } = context.repo;
+            const sha = process.env.SHA;
+            const name = new RegExp(process.env.NAME);
+            const { data: current } = await github.rest.actions.getWorkflowRun({
+              owner, repo, run_id: context.runId
+            });
+            const query = { owner, repo, workflow_id: current.workflow_id, per_page: 100 };
+            // The head_sha filter can intermittently miss runs, so also check the latest runs.
+            const [filtered, { data: latest }] = await Promise.all([
+              github.paginate(github.rest.actions.listWorkflowRuns, { ...query, head_sha: sha }),
+              github.rest.actions.listWorkflowRuns(query)
+            ]);
+            const runs = [...new Map([...filtered, ...latest.workflow_runs]
+              .filter((r) => r.head_sha === sha && r.conclusion === 'success' &&
+                r.head_repository?.full_name === `${owner}/${repo}`)
+              .map((r) => [r.id, r])).values()]
+              .sort((a, b) => b.id - a.id);
+            // Later runs for the commit (the merged PR's, a re-run) skip the test jobs and
+            // upload nothing, so take the newest run that has a matching artifact.
+            for (const run of runs) {
+              const artifacts = (await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+                owner, repo, run_id: run.id, per_page: 100
+              })).filter((a) => !a.expired && name.test(a.name));
+              if (artifacts.length > 0) {
+                core.info(`Run ${run.html_url}: ${artifacts.map((a) => a.name).join(', ')}`);
+                core.setOutput('run-id', run.id);
+                core.setOutput('artifact-ids', artifacts.map((a) => a.id).join(','));
+                return;
+              }
+            }
+            core.setFailed(runs.length === 0
+              ? `No successful run of this workflow found for ${sha}`
+              : `No unexpired artifact matching ${name} in the ${runs.length} successful run(s) for ${sha}`);
+
       - name: Download npm artifact from last run
         if: github.event_name != 'push' || needs.event_types.outputs.fork_merge != 'true'
-        uses: dawidd6/action-download-artifact@a92c7ae74cf1df8810783758581e485ac3aaa309 # v28
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          github_token: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
-          commit: ${{ github.event.pull_request.head.sha || github.event.head_commit.id }}
-          path: ${{ runner.temp }}
-          workflow_conclusion: success
-          # Optionally match version suffix in the format -v22.13.1 or -22.x as we used to
-          # include a version suffix on draft artifacts.
-          name: npm-${{ github.event.pull_request.head.sha }}(-v[0-9]+\.[0-9]+\.[0-9]+|-[0-9][0-9]\.x)?
-          name_is_regexp: true
+          github-token: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
+          run-id: ${{ steps.npm_last_run.outputs.run-id }}
+          artifact-ids: ${{ steps.npm_last_run.outputs.artifact-ids }}
+          path: ${{ runner.temp }}/npm
+          merge-multiple: true
 
       - <<: *setupNode
         with:
@@ -3895,6 +3939,18 @@ jobs:
           # need permissions to push to docs branch and publish to github pages
           permission-pages: write
           permission-contents: write
+      # Separate read-only token for the cross-run artifact lookup, minted only where it runs.
+      # Docs-only callers' apps may lack the Actions permission: then don't fail the job, and
+      # let the lookup fall back to github.token, which like the token above (that the lookup
+      # used before) has no Actions permission.
+      - <<: *getGitHubAppToken
+        name: Generate GitHub App installation token (actions read)
+        id: gh_app_token_actions
+        if: inputs.app_id && (github.event_name != 'push' || needs.event_types.outputs.fork_merge != 'true')
+        continue-on-error: true
+        with:
+          <<: *getGitHubAppTokenWith
+          permission-actions: read
 
       # On the fork-merge push the docs artifact was rebuilt in this same run, so download it
       # directly instead of the cross-run lookup.
@@ -3906,20 +3962,30 @@ jobs:
           name: docs-${{ github.event.head_commit.id }}
 
       # Internal merges and tag pushes promote the artifact built in the open-PR (or tag) run.
-      # https://github.com/dawidd6/action-download-artifact
+      # See npm_finalize for the lookup.
       # TODO: what if this is a tag event and PR artifacts do not exist?
-      - name: Download npm docs artifact from last run
+      - name: Find npm docs artifact from last run
+        id: docs_last_run
         if: github.event_name != 'push' || needs.event_types.outputs.fork_merge != 'true'
-        uses: dawidd6/action-download-artifact@a92c7ae74cf1df8810783758581e485ac3aaa309 # v28
-        with:
-          github_token: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
-          commit: ${{ github.event.pull_request.head.sha || github.event.head_commit.id }}
-          path: ${{ runner.temp }}
-          workflow_conclusion: success
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.event.head_commit.id }}
           # Optionally match version suffix in the format -v22.13.1 or -22.x as we used to
           # include a version suffix on draft artifacts.
-          name: docs-${{ github.event.pull_request.head.sha }}(-v[0-9]+\.[0-9]+\.[0-9]+|-[0-9][0-9]\.x)?
-          name_is_regexp: true
+          NAME: ^docs-${{ github.event.pull_request.head.sha || github.event.head_commit.id }}(-v[0-9]+\.[0-9]+\.[0-9]+|-[0-9][0-9]\.x)?$
+        with:
+          github-token: ${{ steps.gh_app_token_actions.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          script: *findArtifactsFromLastRun
+
+      - name: Download npm docs artifact from last run
+        if: github.event_name != 'push' || needs.event_types.outputs.fork_merge != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ steps.gh_app_token_actions.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          run-id: ${{ steps.docs_last_run.outputs.run-id }}
+          artifact-ids: ${{ steps.docs_last_run.outputs.artifact-ids }}
+          path: ${{ runner.temp }}/docs
+          merge-multiple: true
 
       - name: Extract docs artifact
         run: |

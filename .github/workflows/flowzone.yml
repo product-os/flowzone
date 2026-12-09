@@ -3337,7 +3337,6 @@ jobs:
           client-id: ${{ inputs.app_id }}
           private-key: ${{ steps.decode.outputs.private-key }}
           permission-metadata: read
-          permission-contents: read
           permission-actions: read
       - name: Download npm artifact (same run)
         if: github.event_name == 'push' && needs.event_types.outputs.fork_merge == 'true'
@@ -3345,16 +3344,58 @@ jobs:
         with:
           path: ${{ runner.temp }}/npm
           name: npm-${{ github.event.head_commit.id }}
+      - name: Find npm artifact from last run
+        id: npm_last_run
+        if: github.event_name != 'push' || needs.event_types.outputs.fork_merge != 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.event.head_commit.id }}
+          NAME: ^npm-${{ github.event.pull_request.head.sha || github.event.head_commit.id }}(-v[0-9]+\.[0-9]+\.[0-9]+|-[0-9][0-9]\.x)?$
+        with:
+          github-token: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
+          script: |
+            const { owner, repo } = context.repo;
+            const sha = process.env.SHA;
+            const name = new RegExp(process.env.NAME);
+            const { data: current } = await github.rest.actions.getWorkflowRun({
+              owner, repo, run_id: context.runId
+            });
+            const query = { owner, repo, workflow_id: current.workflow_id, per_page: 100 };
+            // The head_sha filter can intermittently miss runs, so also check the latest runs.
+            const [filtered, { data: latest }] = await Promise.all([
+              github.paginate(github.rest.actions.listWorkflowRuns, { ...query, head_sha: sha }),
+              github.rest.actions.listWorkflowRuns(query)
+            ]);
+            const runs = [...new Map([...filtered, ...latest.workflow_runs]
+              .filter((r) => r.head_sha === sha && r.conclusion === 'success' &&
+                r.head_repository?.full_name === `${owner}/${repo}`)
+              .map((r) => [r.id, r])).values()]
+              .sort((a, b) => b.id - a.id);
+            // Later runs for the commit (the merged PR's, a re-run) skip the test jobs and
+            // upload nothing, so take the newest run that has a matching artifact.
+            for (const run of runs) {
+              const artifacts = (await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+                owner, repo, run_id: run.id, per_page: 100
+              })).filter((a) => !a.expired && name.test(a.name));
+              if (artifacts.length > 0) {
+                core.info(`Run ${run.html_url}: ${artifacts.map((a) => a.name).join(', ')}`);
+                core.setOutput('run-id', run.id);
+                core.setOutput('artifact-ids', artifacts.map((a) => a.id).join(','));
+                return;
+              }
+            }
+            core.setFailed(runs.length === 0
+              ? `No successful run of this workflow found for ${sha}`
+              : `No unexpired artifact matching ${name} in the ${runs.length} successful run(s) for ${sha}`);
       - name: Download npm artifact from last run
         if: github.event_name != 'push' || needs.event_types.outputs.fork_merge != 'true'
-        uses: dawidd6/action-download-artifact@a92c7ae74cf1df8810783758581e485ac3aaa309
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          github_token: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
-          commit: ${{ github.event.pull_request.head.sha || github.event.head_commit.id }}
-          path: ${{ runner.temp }}
-          workflow_conclusion: success
-          name: npm-${{ github.event.pull_request.head.sha }}(-v[0-9]+\.[0-9]+\.[0-9]+|-[0-9][0-9]\.x)?
-          name_is_regexp: true
+          github-token: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
+          run-id: ${{ steps.npm_last_run.outputs.run-id }}
+          artifact-ids: ${{ steps.npm_last_run.outputs.artifact-ids }}
+          path: ${{ runner.temp }}/npm
+          merge-multiple: true
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         env:
@@ -3406,22 +3447,74 @@ jobs:
           permission-metadata: read
           permission-pages: write
           permission-contents: write
+      - name: Generate GitHub App installation token (actions read)
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        if: inputs.app_id && (github.event_name != 'push' || needs.event_types.outputs.fork_merge != 'true')
+        id: gh_app_token_actions
+        with:
+          client-id: ${{ inputs.app_id }}
+          private-key: ${{ steps.decode.outputs.private-key }}
+          permission-metadata: read
+          permission-actions: read
+        continue-on-error: true
       - name: Download npm docs artifact (same run)
         if: github.event_name == 'push' && needs.event_types.outputs.fork_merge == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           path: ${{ runner.temp }}/docs
           name: docs-${{ github.event.head_commit.id }}
+      - name: Find npm docs artifact from last run
+        id: docs_last_run
+        if: github.event_name != 'push' || needs.event_types.outputs.fork_merge != 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.event.head_commit.id }}
+          NAME: ^docs-${{ github.event.pull_request.head.sha || github.event.head_commit.id }}(-v[0-9]+\.[0-9]+\.[0-9]+|-[0-9][0-9]\.x)?$
+        with:
+          github-token: ${{ steps.gh_app_token_actions.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          script: |
+            const { owner, repo } = context.repo;
+            const sha = process.env.SHA;
+            const name = new RegExp(process.env.NAME);
+            const { data: current } = await github.rest.actions.getWorkflowRun({
+              owner, repo, run_id: context.runId
+            });
+            const query = { owner, repo, workflow_id: current.workflow_id, per_page: 100 };
+            // The head_sha filter can intermittently miss runs, so also check the latest runs.
+            const [filtered, { data: latest }] = await Promise.all([
+              github.paginate(github.rest.actions.listWorkflowRuns, { ...query, head_sha: sha }),
+              github.rest.actions.listWorkflowRuns(query)
+            ]);
+            const runs = [...new Map([...filtered, ...latest.workflow_runs]
+              .filter((r) => r.head_sha === sha && r.conclusion === 'success' &&
+                r.head_repository?.full_name === `${owner}/${repo}`)
+              .map((r) => [r.id, r])).values()]
+              .sort((a, b) => b.id - a.id);
+            // Later runs for the commit (the merged PR's, a re-run) skip the test jobs and
+            // upload nothing, so take the newest run that has a matching artifact.
+            for (const run of runs) {
+              const artifacts = (await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+                owner, repo, run_id: run.id, per_page: 100
+              })).filter((a) => !a.expired && name.test(a.name));
+              if (artifacts.length > 0) {
+                core.info(`Run ${run.html_url}: ${artifacts.map((a) => a.name).join(', ')}`);
+                core.setOutput('run-id', run.id);
+                core.setOutput('artifact-ids', artifacts.map((a) => a.id).join(','));
+                return;
+              }
+            }
+            core.setFailed(runs.length === 0
+              ? `No successful run of this workflow found for ${sha}`
+              : `No unexpired artifact matching ${name} in the ${runs.length} successful run(s) for ${sha}`);
       - name: Download npm docs artifact from last run
         if: github.event_name != 'push' || needs.event_types.outputs.fork_merge != 'true'
-        uses: dawidd6/action-download-artifact@a92c7ae74cf1df8810783758581e485ac3aaa309
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          github_token: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
-          commit: ${{ github.event.pull_request.head.sha || github.event.head_commit.id }}
-          path: ${{ runner.temp }}
-          workflow_conclusion: success
-          name: docs-${{ github.event.pull_request.head.sha }}(-v[0-9]+\.[0-9]+\.[0-9]+|-[0-9][0-9]\.x)?
-          name_is_regexp: true
+          github-token: ${{ steps.gh_app_token_actions.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          run-id: ${{ steps.docs_last_run.outputs.run-id }}
+          artifact-ids: ${{ steps.docs_last_run.outputs.artifact-ids }}
+          path: ${{ runner.temp }}/docs
+          merge-multiple: true
       - name: Extract docs artifact
         run: |
           docs="$(ls ${{ runner.temp }}/*/*.tar.zst | sort -t- -n -k3 | tail -n1)"
