@@ -11,7 +11,7 @@ name: "Flowzone CloudFormation"
 description: "Validate aws-cf-templates.{json,yaml,yml} with the YAML parser from this folder's lockfile"
 outputs:
   enabled:
-    description: "'true' if the file lists stacks and the event is not a pull request from another repository"
+    description: "'true' if the file lists stacks and the event is a pull request (open or merged) from this repository"
     value: ${{ steps.validate.outputs.enabled }}
   result:
     description: "The parsed file, as JSON, when enabled is 'true'"
@@ -65,15 +65,57 @@ runs:
               return;
             }
 
-            // Check if this is an external PR
-            const isExternalPR = context.payload.pull_request.head.repo.full_name != context.payload.repository.full_name;
+            // The decision below reads only the event payload, which github-script gives as
+            // `context`, and never throws: every skip is deliberate and says why.
+            const decision = (() => {
+              const { payload } = context;
+              const repository = payload.repository?.full_name;
+              // The head of the change, from either kind of event that carries one. The same
+              // sources, in the same order, as HEAD_SHA in the job's `Generate stacks matrix`
+              // step (`github.event.pull_request.head.sha || github.event.head_commit.id`):
+              //   - pull_request (opened, synchronize, closed): the pull request's head, which
+              //     is in another repository for an external contribution
+              //   - push: the pushed commit, in this repository. A push that deletes a ref
+              //     has no head_commit, and so no head.
+              let head;
+              if (payload.pull_request != null) {
+                head = {
+                  event: payload.pull_request.merged === true ? 'merged pull request' : 'pull request',
+                  repo: payload.pull_request.head?.repo?.full_name,
+                  sha: payload.pull_request.head?.sha,
+                };
+              } else if (payload.head_commit?.id != null) {
+                head = { event: 'push', repo: repository, sha: payload.head_commit.id };
+              }
 
-            if (isExternalPR) {
-              core.warning('CloudFormation stacks are skipped for external contributions.');
+              if (head == null) {
+                return { skip: 'CloudFormation stacks are skipped: the event has no head commit, from a pull request or a push.' };
+              }
+              // A pull request whose head repository is gone (a deleted fork) has no head repo
+              // name, and counts as external too.
+              if (head.repo == null || head.repo !== repository) {
+                return { skip: 'CloudFormation stacks are skipped for external contributions.' };
+              }
+              // A pushed commit is already merged. On push, Flowzone runs this flow for the
+              // merge of a pull request from another repository (event_types' fork_merge), and
+              // in time for every merge. For now CloudFormation stays on the pull request
+              // events: change sets are created while the pull request is open and executed
+              // when it merges. So the merged commit is skipped on purpose, and
+              // cloudformation_test and cloudformation_finalize do not run on the push lane.
+              // A tag push carries a head_commit too, and is skipped the same way.
+              if (head.event === 'push') {
+                return { skip: `CloudFormation stacks are skipped for the merged commit ${head.sha} on the push lane: for now they run on pull request events only.` };
+              }
+              return { head };
+            })();
+
+            if (decision.skip != null) {
+              core.warning(decision.skip);
               core.setOutput('enabled', 'false');
               return;
             }
 
+            core.info(`CloudFormation stacks are enabled for the ${decision.head.event} head ${decision.head.sha} in ${decision.head.repo}.`);
             core.setOutput('enabled', 'true');
             return parsed;
 
