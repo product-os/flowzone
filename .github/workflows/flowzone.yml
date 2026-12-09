@@ -1890,7 +1890,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         env:
-          NODE_VERSION: 22.23.5
+          NODE_VERSION: 22.24.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Install check-engine
