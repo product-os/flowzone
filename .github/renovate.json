@@ -12,9 +12,6 @@
 		"**/__fixtures__/**",
 		".github/workflows/flowzone.yml"
 	],
-	"lockFileMaintenance": {
-		"enabled": true
-	},
 	"packageRules": [
 		{
 			"matchManagers": ["github-actions", "custom.regex"],
@@ -33,13 +30,7 @@
 			"rangeStrategy": "pin"
 		},
 		{
-			"description": "One pull request per npm tool, for every Flowzone plugin that pins it",
-			"matchFileNames": [".github/actions/**/package.json"],
-			"matchUpdateTypes": ["major", "minor", "patch"],
-			"groupName": "{{{depName}}}"
-		},
-		{
-			"description": "Lock file maintenance is only for the Flowzone plugins' lockfiles",
+			"description": "Lock file maintenance is enabled at the org level; in this repository it is only for the Flowzone plugins' lockfiles",
 			"matchUpdateTypes": ["lockFileMaintenance"],
 			"matchFileNames": ["!.github/actions/**"],
 			"enabled": false

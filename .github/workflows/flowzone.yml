@@ -629,11 +629,16 @@ jobs:
         id: versionist
         env:
           GITHUB_TOKEN: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
+          NODE_MODULES: ${{ steps.versionist_plugin.outputs.node-modules }}
           NODE_PATH: ${{ steps.versionist_plugin.outputs.node-modules }}
         with:
           result-encoding: json
           script: |
-            const { runBalenaVersionist } = require('balena-versionist');
+            // By absolute path: github-script resolves a bare name from the working directory
+            // first, where a node_modules in the caller's checkout could stand in for it.
+            const { runBalenaVersionist } = require(
+              require('path').join(process.env.NODE_MODULES, 'balena-versionist'),
+            );
 
             // The checkout is blobless and keeps no credentials, so git commands that need an
             // old file version (versionist's nested changelog fallback runs `git log -U0`) fetch

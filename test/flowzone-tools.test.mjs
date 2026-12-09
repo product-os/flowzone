@@ -21,7 +21,14 @@ import { describe, it } from "node:test";
 import { expect } from "chai";
 import { parse } from "yaml";
 import { interpolate, runBashStep, stubCommands } from "./actions.mjs";
-import { FLOWZONE_PATH, isFlowzoneCheckout, pluginStep, workflow } from "./workflow.mjs";
+import {
+	FLOWZONE_PATH,
+	findStep,
+	isFlowzoneCheckout,
+	pluginStep,
+	runGithubScript,
+	workflow,
+} from "./workflow.mjs";
 
 const repoFile = (path) => new URL(`../${path}`, import.meta.url);
 const readJson = (path) => JSON.parse(readFileSync(repoFile(path), "utf8"));
@@ -429,5 +436,56 @@ describe("excluding the Flowzone checkout from the caller's git", () => {
 			mkdirSync(subdirectory);
 			expect(run(subdirectory).status).to.not.equal(0);
 		});
+	});
+});
+
+describe("versioned_source's Run balena-versionist", () => {
+	const step = findStep("versioned_source", (s) => s.id === "versionist");
+
+	it("loads balena-versionist from the versionist plugin, not the caller's checkout", async () => {
+		expect(step.env.NODE_MODULES).to.equal(
+			"${{ steps.versionist_plugin.outputs.node-modules }}",
+		);
+		const dir = realpathSync(mkdtempSync(join(tmpdir(), "flowzone-versionist-")));
+		try {
+			// A stand-in for the plugin's install, and a decoy committed to the caller's checkout
+			const fake = (root, version) => {
+				const pkg = join(root, "node_modules", "balena-versionist");
+				mkdirSync(pkg, { recursive: true });
+				writeFileSync(
+					join(pkg, "index.js"),
+					`exports.runBalenaVersionist = async () => "${version}";\n`,
+				);
+			};
+			const plugin = join(dir, "plugin");
+			const workspace = join(dir, "workspace");
+			fake(plugin, "1.2.3");
+			fake(workspace, "6.6.6");
+			const outputs = {};
+			const core = {
+				setSecret: () => {},
+				setFailed: (message) => {
+					throw new Error(message);
+				},
+				setOutput: (name, value) => {
+					outputs[name] = value;
+				},
+			};
+			const version = await runGithubScript(step, {
+				core,
+				cwd: workspace,
+				env: {
+					NODE_MODULES: join(plugin, "node_modules"),
+					GITHUB_WORKSPACE: workspace,
+					GITHUB_TOKEN: "token",
+					GITHUB_SERVER_URL: "https://github.com",
+					GITHUB_REPOSITORY_OWNER: "owner",
+				},
+			});
+			expect(version).to.equal("1.2.3");
+			expect(outputs).to.deep.equal({ semver: "1.2.3", tag: "v1.2.3" });
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
