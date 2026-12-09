@@ -23,17 +23,11 @@
 			}
 		},
 		{
-			"description": "npm tools that Flowzone plugins (.github/actions/<plugin>) install from their own package-lock.json: exact versions, and only once they are 3 days old",
+			"description": "npm tools that Flowzone plugins (.github/actions/<plugin>) install from their own package-lock.json: exact versions, and only once they are 3 days old. Lock file maintenance for these and the root lockfile comes from the org-level config",
 			"matchFileNames": [".github/actions/**/package.json"],
 			"minimumReleaseAge": "3 days",
 			"internalChecksFilter": "strict",
 			"rangeStrategy": "pin"
-		},
-		{
-			"description": "Lock file maintenance is enabled at the org level; in this repository it is only for the Flowzone plugins' lockfiles",
-			"matchUpdateTypes": ["lockFileMaintenance"],
-			"matchFileNames": ["!.github/actions/**"],
-			"enabled": false
 		},
 		{
 			"matchPackageNames": ["node-18.x"],
