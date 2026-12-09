@@ -4,7 +4,7 @@
 // fork's run must never be picked: its artifact was not built in a trusted run.
 import { describe, it } from "node:test";
 import { expect } from "chai";
-import { interpolate } from "./actions.mjs";
+import { condition, interpolate } from "./actions.mjs";
 import { findStep, runGithubScript, workflow } from "./workflow.mjs";
 
 const SHA = "a".repeat(40);
@@ -13,9 +13,14 @@ const REPO = "flowzone";
 const WORKFLOW_ID = 7;
 const CURRENT_RUN = 1000;
 
-// The context of a merged PR's run, to fill in the steps' `${{ }}` expressions
+// The contexts of a merged PR's run and a tag push's run, to fill in the steps' `${{ }}`
+// expressions
 const mergedPr = {
 	github: { event: { pull_request: { merged: true, head: { sha: SHA } } } },
+};
+const tagPush = {
+	github: { event_name: "push", event: { head_commit: { id: SHA } } },
+	needs: { event_types: { outputs: { fork_merge: "false" } } },
 };
 
 const run = (id, fields = {}) => ({
@@ -45,7 +50,10 @@ for (const [jobName, stepId, prefix] of [
 	// Runs the lookup against an API with `filtered` (runs listed for the commit), `latest`
 	// (the newest runs of the workflow) and `artifacts` (by run id). Returns its outputs and
 	// failure, and the workflow and commit it listed runs for.
-	const find = async ({ filtered = [], latest = [], artifacts = {} }) => {
+	const find = async (
+		{ filtered = [], latest = [], artifacts = {} },
+		event = mergedPr,
+	) => {
 		const outputs = {};
 		let failed;
 		const listed = [];
@@ -84,10 +92,7 @@ for (const [jobName, stepId, prefix] of [
 			},
 			context: { repo: { owner: OWNER, repo: REPO }, runId: CURRENT_RUN },
 			env: Object.fromEntries(
-				Object.entries(lookup.env).map(([k, v]) => [
-					k,
-					interpolate(v, mergedPr),
-				]),
+				Object.entries(lookup.env).map(([k, v]) => [k, interpolate(v, event)]),
 			),
 		});
 		return { outputs, failed, listed };
@@ -147,13 +152,45 @@ for (const [jobName, stepId, prefix] of [
 			expect(outputs["artifact-ids"]).to.equal("1,2");
 		});
 
-		it("fails when the run has no matching artifact", async () => {
+		it("skips newer runs that uploaded no matching artifact", async () => {
+			// The merged PR's own run for the commit skips the test jobs
 			const { outputs, failed } = await find({
-				filtered: [run(10)],
+				filtered: [run(10), run(20)],
+				latest: [run(20)],
+				artifacts: {
+					10: [artifact(1, `${prefix}-${SHA}`)],
+					20: [artifact(2, "release-notes")],
+				},
+			});
+			expect(failed).to.equal(undefined);
+			expect(outputs).to.deep.equal({ "run-id": "10", "artifact-ids": "1" });
+		});
+
+		it("fails when no run has a matching artifact", async () => {
+			const { outputs, failed } = await find({
+				filtered: [run(10), run(20)],
 				artifacts: { 10: [artifact(1, `${prefix}-${SHA}`, true)] },
 			});
 			expect(failed).to.match(/No unexpired artifact/);
 			expect(outputs).to.deep.equal({});
+		});
+
+		it("on a tag push, takes only the artifacts named for the tagged commit", async () => {
+			const { outputs, listed } = await find(
+				{
+					filtered: [run(10)],
+					artifacts: {
+						10: [
+							artifact(1, `${prefix}-${SHA}`),
+							artifact(2, `docker-${prefix}-site-amd64`),
+							artifact(3, `${prefix}-${SHA}-extra`),
+						],
+					},
+				},
+				tagPush,
+			);
+			expect(listed.map((p) => p.head_sha)).to.include(SHA);
+			expect(outputs["artifact-ids"]).to.equal("1");
 		});
 
 		it("downloads what the lookup found where the next step looks", () => {
@@ -190,3 +227,27 @@ for (const [jobName, stepId, prefix] of [
 		});
 	});
 }
+
+describe("npm_docs_finalize: actions token", () => {
+	const mint = findStep(
+		"npm_docs_finalize",
+		(s) => s.id === "gh_app_token_actions",
+	);
+	const withApp = { inputs: { app_id: "123" } };
+
+	it("is minted only where the cross-run lookup runs", () => {
+		expect(condition(mint.if, { ...withApp, ...mergedPr })).to.equal(true);
+		expect(condition(mint.if, { ...withApp, ...tagPush })).to.equal(true);
+		const forkMerge = {
+			...withApp,
+			github: { event_name: "push" },
+			needs: { event_types: { outputs: { fork_merge: "true" } } },
+		};
+		expect(condition(mint.if, forkMerge)).to.equal(false);
+		expect(condition(mint.if, mergedPr)).to.equal(false);
+	});
+
+	it("does not fail the job when the app lacks the Actions permission", () => {
+		expect(mint["continue-on-error"]).to.equal(true);
+	});
+});

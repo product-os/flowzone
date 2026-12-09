@@ -3350,7 +3350,7 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         env:
           SHA: ${{ github.event.pull_request.head.sha || github.event.head_commit.id }}
-          NAME: npm-${{ github.event.pull_request.head.sha }}(-v[0-9]+\.[0-9]+\.[0-9]+|-[0-9][0-9]\.x)?
+          NAME: ^npm-${{ github.event.pull_request.head.sha || github.event.head_commit.id }}(-v[0-9]+\.[0-9]+\.[0-9]+|-[0-9][0-9]\.x)?$
         with:
           github-token: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
           script: |
@@ -3366,24 +3366,27 @@ jobs:
               github.paginate(github.rest.actions.listWorkflowRuns, { ...query, head_sha: sha }),
               github.rest.actions.listWorkflowRuns(query)
             ]);
-            const run = [...filtered, ...latest.workflow_runs]
+            const runs = [...new Map([...filtered, ...latest.workflow_runs]
               .filter((r) => r.head_sha === sha && r.conclusion === 'success' &&
                 r.head_repository?.full_name === `${owner}/${repo}`)
-              .sort((a, b) => b.id - a.id)[0];
-            if (!run) {
-              core.setFailed(`No successful run of this workflow found for ${sha}`);
-              return;
+              .map((r) => [r.id, r])).values()]
+              .sort((a, b) => b.id - a.id);
+            // Later runs for the commit (the merged PR's, a re-run) skip the test jobs and
+            // upload nothing, so take the newest run that has a matching artifact.
+            for (const run of runs) {
+              const artifacts = (await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+                owner, repo, run_id: run.id, per_page: 100
+              })).filter((a) => !a.expired && name.test(a.name));
+              if (artifacts.length > 0) {
+                core.info(`Run ${run.html_url}: ${artifacts.map((a) => a.name).join(', ')}`);
+                core.setOutput('run-id', run.id);
+                core.setOutput('artifact-ids', artifacts.map((a) => a.id).join(','));
+                return;
+              }
             }
-            const artifacts = (await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
-              owner, repo, run_id: run.id, per_page: 100
-            })).filter((a) => !a.expired && name.test(a.name));
-            if (artifacts.length === 0) {
-              core.setFailed(`No unexpired artifact matching ${name} in run ${run.html_url}`);
-              return;
-            }
-            core.info(`Run ${run.html_url}: ${artifacts.map((a) => a.name).join(', ')}`);
-            core.setOutput('run-id', run.id);
-            core.setOutput('artifact-ids', artifacts.map((a) => a.id).join(','));
+            core.setFailed(runs.length === 0
+              ? `No successful run of this workflow found for ${sha}`
+              : `No unexpired artifact matching ${name} in the ${runs.length} successful run(s) for ${sha}`);
       - name: Download npm artifact from last run
         if: github.event_name != 'push' || needs.event_types.outputs.fork_merge != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -3446,13 +3449,14 @@ jobs:
           permission-contents: write
       - name: Generate GitHub App installation token (actions read)
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
-        if: inputs.app_id
+        if: inputs.app_id && (github.event_name != 'push' || needs.event_types.outputs.fork_merge != 'true')
         id: gh_app_token_actions
         with:
           client-id: ${{ inputs.app_id }}
           private-key: ${{ steps.decode.outputs.private-key }}
           permission-metadata: read
           permission-actions: read
+        continue-on-error: true
       - name: Download npm docs artifact (same run)
         if: github.event_name == 'push' && needs.event_types.outputs.fork_merge == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -3465,9 +3469,9 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         env:
           SHA: ${{ github.event.pull_request.head.sha || github.event.head_commit.id }}
-          NAME: docs-${{ github.event.pull_request.head.sha }}(-v[0-9]+\.[0-9]+\.[0-9]+|-[0-9][0-9]\.x)?
+          NAME: ^docs-${{ github.event.pull_request.head.sha || github.event.head_commit.id }}(-v[0-9]+\.[0-9]+\.[0-9]+|-[0-9][0-9]\.x)?$
         with:
-          github-token: ${{ steps.gh_app_token_actions.outputs.token || secrets.FLOWZONE_TOKEN }}
+          github-token: ${{ steps.gh_app_token_actions.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
           script: |
             const { owner, repo } = context.repo;
             const sha = process.env.SHA;
@@ -3481,29 +3485,32 @@ jobs:
               github.paginate(github.rest.actions.listWorkflowRuns, { ...query, head_sha: sha }),
               github.rest.actions.listWorkflowRuns(query)
             ]);
-            const run = [...filtered, ...latest.workflow_runs]
+            const runs = [...new Map([...filtered, ...latest.workflow_runs]
               .filter((r) => r.head_sha === sha && r.conclusion === 'success' &&
                 r.head_repository?.full_name === `${owner}/${repo}`)
-              .sort((a, b) => b.id - a.id)[0];
-            if (!run) {
-              core.setFailed(`No successful run of this workflow found for ${sha}`);
-              return;
+              .map((r) => [r.id, r])).values()]
+              .sort((a, b) => b.id - a.id);
+            // Later runs for the commit (the merged PR's, a re-run) skip the test jobs and
+            // upload nothing, so take the newest run that has a matching artifact.
+            for (const run of runs) {
+              const artifacts = (await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+                owner, repo, run_id: run.id, per_page: 100
+              })).filter((a) => !a.expired && name.test(a.name));
+              if (artifacts.length > 0) {
+                core.info(`Run ${run.html_url}: ${artifacts.map((a) => a.name).join(', ')}`);
+                core.setOutput('run-id', run.id);
+                core.setOutput('artifact-ids', artifacts.map((a) => a.id).join(','));
+                return;
+              }
             }
-            const artifacts = (await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
-              owner, repo, run_id: run.id, per_page: 100
-            })).filter((a) => !a.expired && name.test(a.name));
-            if (artifacts.length === 0) {
-              core.setFailed(`No unexpired artifact matching ${name} in run ${run.html_url}`);
-              return;
-            }
-            core.info(`Run ${run.html_url}: ${artifacts.map((a) => a.name).join(', ')}`);
-            core.setOutput('run-id', run.id);
-            core.setOutput('artifact-ids', artifacts.map((a) => a.id).join(','));
+            core.setFailed(runs.length === 0
+              ? `No successful run of this workflow found for ${sha}`
+              : `No unexpired artifact matching ${name} in the ${runs.length} successful run(s) for ${sha}`);
       - name: Download npm docs artifact from last run
         if: github.event_name != 'push' || needs.event_types.outputs.fork_merge != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          github-token: ${{ steps.gh_app_token_actions.outputs.token || secrets.FLOWZONE_TOKEN }}
+          github-token: ${{ steps.gh_app_token_actions.outputs.token || secrets.FLOWZONE_TOKEN || github.token }}
           run-id: ${{ steps.docs_last_run.outputs.run-id }}
           artifact-ids: ${{ steps.docs_last_run.outputs.artifact-ids }}
           path: ${{ runner.temp }}/docs
