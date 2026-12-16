@@ -1493,15 +1493,50 @@ jobs:
           NODE_VERSION: 24.24.0
         with:
           node-version: ${{ env.NODE_VERSION }}
+      - name: Checkout Flowzone plugins
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository || 'job.workflow_repository-is-empty' }}
+          ref: ${{ job.workflow_sha || 'job.workflow_sha-is-empty' }}
+          path: .flowzone
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+          token: ${{ github.token }}
+          persist-credentials: false
+          sparse-checkout: |
+            /.github/actions/flowzonify/
+        continue-on-error: true
+      - name: Exclude Flowzone plugins from the caller's git
+        shell: bash --noprofile --norc -eo pipefail {0}
+        run: |
+          cd "${GITHUB_WORKSPACE}"
+          # The caller's checkout, at the root of the workspace, where /.flowzone/ is anchored
+          if [ "$(git rev-parse --show-toplevel)" != "$(pwd -P)" ]; then
+            echo "::error::Expected the caller's repository at ${GITHUB_WORKSPACE}"
+            exit 1
+          fi
+          # The checkout above replaced whatever the caller had there
+          if [ -n "$(git ls-files -- .flowzone)" ]; then
+            echo "::error::This repository tracks .flowzone, where Flowzone checks out its plugins. Rename or remove it."
+            exit 1
+          fi
+          exclude="$(git rev-parse --git-path info/exclude)"
+          mkdir -p "$(dirname "${exclude}")"
+          grep -qxF '/.flowzone/' "${exclude}" 2>/dev/null || echo '/.flowzone/' >>"${exclude}"
+          if ! git check-ignore -q .flowzone/; then
+            echo "This repository's .gitignore un-ignores .flowzone, so git status lists it."
+          fi
+        continue-on-error: true
+      - name: Install flowzonify
+        id: flowzonify_plugin
+        continue-on-error: true
+        uses: ./.flowzone/.github/actions/flowzonify
       - name: Check the caller workflow
         continue-on-error: true
         shell: bash --noprofile --norc -eo pipefail -x {0}
-        env:
-          FLOWZONIFY_VERSION: 0.4.0
         run: |
-          spec="flowzonify@${FLOWZONIFY_VERSION}"
-          npm exec --yes -- "${spec}" --list > "${RUNNER_TEMP}/${LISTING_NAME}"
-          npm exec --yes -- "${spec}" --json > "${RUNNER_TEMP}/${REPORT_NAME}"
+          flowzonify --list > "${RUNNER_TEMP}/${LISTING_NAME}"
+          flowzonify --json > "${RUNNER_TEMP}/${REPORT_NAME}"
       - name: Report outstanding migrations
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
         with:

@@ -2364,6 +2364,24 @@ jobs:
 
       - *setupNode
 
+      # flowzonify, pinned in the flowzonify plugin's lockfile. Advisory, like the check
+      # itself: if this fails, the report below warns that the caller workflow could not be
+      # checked. flowzonify reads only fixed paths at the root of the workspace
+      # (.github/workflows/flowzone.yml, .github/actions/, package.json), so not .flowzone.
+      - <<: *checkoutFlowzone
+        continue-on-error: true
+        with:
+          <<: *checkoutFlowzoneWith
+          sparse-checkout: |
+            /.github/actions/flowzonify/
+      - <<: *excludeFlowzone
+        continue-on-error: true
+      # https://github.com/product-os/flowzone/tree/master/.github/actions/flowzonify
+      - name: Install flowzonify
+        id: flowzonify_plugin
+        continue-on-error: true
+        uses: ./.flowzone/.github/actions/flowzonify
+
       # https://github.com/product-os/flowzonify
       # Runs the real transform and throws the result away: `changed` is what says whether
       # anything was outstanding, and `report[]` names each unit. The workspace is a throwaway
@@ -2375,13 +2393,9 @@ jobs:
       - name: Check the caller workflow
         continue-on-error: true
         shell: bash --noprofile --norc -eo pipefail -x {0}
-        env:
-          # renovate: datasource=npm depName=flowzonify
-          FLOWZONIFY_VERSION: 0.4.0
         run: |
-          spec="flowzonify@${FLOWZONIFY_VERSION}"
-          npm exec --yes -- "${spec}" --list > "${RUNNER_TEMP}/${LISTING_NAME}"
-          npm exec --yes -- "${spec}" --json > "${RUNNER_TEMP}/${REPORT_NAME}"
+          flowzonify --list > "${RUNNER_TEMP}/${LISTING_NAME}"
+          flowzonify --json > "${RUNNER_TEMP}/${REPORT_NAME}"
 
       # Annotations come from core.warning() rather than an echoed `::warning::` string,
       # because core.warning escapes the message: a note containing a newline or a colon

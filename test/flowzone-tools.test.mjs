@@ -32,17 +32,20 @@ const readJson = (path) => JSON.parse(readFileSync(repoFile(path), "utf8"));
 
 // Each plugin, and the npm packages it pins
 const plugins = {
+	flowzonify: ["flowzonify"],
 	cloudformation: ["yaml"],
 };
 
 // How each plugin's install step makes its packages available: on PATH, and as a
 // `node-modules` step output (for NODE_PATH, or the plugin's own require())
 const exposes = {
+	flowzonify: { onPath: true },
 	cloudformation: { nodeModules: true },
 };
 
 // Each job that uses a plugin, and the plugins it uses
 const jobs = {
+	check_config: ["flowzonify"],
 	is_cloudformation: ["cloudformation"],
 };
 
