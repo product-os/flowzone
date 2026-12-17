@@ -15,6 +15,31 @@ describe("runGithubScript", () => {
 		expect(process.env).to.not.have.property("FLOWZONE_TEST_VAR");
 	});
 
+	it("restores the value of a key that the env changes", async () => {
+		process.env.FLOWZONE_TEST_VAR = "before";
+		try {
+			const result = await runGithubScript(step, {
+				env: { FLOWZONE_TEST_VAR: "set" },
+			});
+			expect(result).to.equal("set");
+			expect(process.env).to.have.property("FLOWZONE_TEST_VAR", "before");
+		} finally {
+			delete process.env.FLOWZONE_TEST_VAR;
+		}
+	});
+
+	it("gives the env to a child process of the script", async () => {
+		const script = `return require("node:child_process")
+			.execFileSync(process.execPath, ["-p", "process.env.FLOWZONE_TEST_VAR"])
+			.toString()
+			.trim();`;
+		const result = await runGithubScript(
+			{ with: { script } },
+			{ env: { FLOWZONE_TEST_VAR: "set" } },
+		);
+		expect(result).to.equal("set");
+	});
+
 	it("restores the env and cwd when the cwd does not exist", async () => {
 		const cwd = process.cwd();
 		let error;

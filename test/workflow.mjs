@@ -29,10 +29,14 @@ export const runGithubScript = async (
 	step,
 	{ github, core, context, env = {}, cwd = process.cwd() },
 ) => {
-	const savedEnv = process.env;
+	// Set the keys on process.env itself: from Node 24.23.0 a child process gets the OS
+	// environment, so a replacement process.env object does not reach it (nodejs/node#65325).
+	const savedEnv = Object.fromEntries(
+		Object.keys(env).map((key) => [key, process.env[key]]),
+	);
 	const savedCwd = process.cwd();
 	try {
-		process.env = { ...savedEnv, ...env };
+		Object.assign(process.env, env);
 		process.chdir(cwd);
 		return await new AsyncFunction(
 			"require",
@@ -42,7 +46,13 @@ export const runGithubScript = async (
 			step.with.script,
 		)(createRequire(join(cwd, "index.js")), github, core, context);
 	} finally {
-		process.env = savedEnv;
+		for (const [key, value] of Object.entries(savedEnv)) {
+			if (value === undefined) {
+				delete process.env[key];
+			} else {
+				process.env[key] = value;
+			}
+		}
 		process.chdir(savedCwd);
 	}
 };
