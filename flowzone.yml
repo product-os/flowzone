@@ -2729,14 +2729,19 @@ jobs:
           # renovate: datasource=node-version depName=node-22 packageName=node-22.x
           NODE_VERSION: 22.24.0
 
+      # check-engine, at the version in the check-engine plugin's package.json. The plugin's
+      # install step patches check-engine's yargs so it loads. check-engine reads only
+      # package.json in the working directory.
+      - <<: *checkoutFlowzone
+        with:
+          <<: *checkoutFlowzoneWith
+          sparse-checkout: |
+            /.github/actions/check-engine/
+      - *excludeFlowzone
+      # https://github.com/product-os/flowzone/tree/master/.github/actions/check-engine
       - name: Install check-engine
-        run: |
-          npm install -g check-engine@1.14.0
-          # check-engine bundles yargs with "type": "module"; its extensionless
-          # entrypoint then loads as ESM and breaks on its internal require().
-          yargs_pkg="$(npm root -g)/check-engine/node_modules/yargs/package.json"
-          [ -f "$yargs_pkg" ] || yargs_pkg="$(npm root -g)/yargs/package.json"
-          jq '(.type) = "commonjs"' "$yargs_pkg" > "$yargs_pkg.tmp" && mv "$yargs_pkg.tmp" "$yargs_pkg"
+        id: check_engine_plugin
+        uses: ./.flowzone/.github/actions/check-engine
 
       # https://www.npmjs.com/package/check-engine
       - &checkEngine

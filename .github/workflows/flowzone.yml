@@ -1928,14 +1928,41 @@ jobs:
           NODE_VERSION: 22.24.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - name: Install check-engine
+      - name: Checkout Flowzone plugins
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ job.workflow_repository || 'job.workflow_repository-is-empty' }}
+          ref: ${{ job.workflow_sha || 'job.workflow_sha-is-empty' }}
+          path: .flowzone
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+          token: ${{ github.token }}
+          persist-credentials: false
+          sparse-checkout: |
+            /.github/actions/check-engine/
+      - name: Exclude Flowzone plugins from the caller's git
+        shell: bash --noprofile --norc -eo pipefail {0}
         run: |
-          npm install -g check-engine@1.14.0
-          # check-engine bundles yargs with "type": "module"; its extensionless
-          # entrypoint then loads as ESM and breaks on its internal require().
-          yargs_pkg="$(npm root -g)/check-engine/node_modules/yargs/package.json"
-          [ -f "$yargs_pkg" ] || yargs_pkg="$(npm root -g)/yargs/package.json"
-          jq '(.type) = "commonjs"' "$yargs_pkg" > "$yargs_pkg.tmp" && mv "$yargs_pkg.tmp" "$yargs_pkg"
+          cd "${GITHUB_WORKSPACE}"
+          # The caller's checkout, at the root of the workspace, where /.flowzone/ is anchored
+          if [ "$(git rev-parse --show-toplevel)" != "$(pwd -P)" ]; then
+            echo "::error::Expected the caller's repository at ${GITHUB_WORKSPACE}"
+            exit 1
+          fi
+          # The checkout above replaced whatever the caller had there
+          if [ -n "$(git ls-files -- .flowzone)" ]; then
+            echo "::error::This repository tracks .flowzone, where Flowzone checks out its plugins. Rename or remove it."
+            exit 1
+          fi
+          exclude="$(git rev-parse --git-path info/exclude)"
+          mkdir -p "$(dirname "${exclude}")"
+          grep -qxF '/.flowzone/' "${exclude}" 2>/dev/null || echo '/.flowzone/' >>"${exclude}"
+          if ! git check-ignore -q .flowzone/; then
+            echo "This repository's .gitignore un-ignores .flowzone, so git status lists it."
+          fi
+      - name: Install check-engine
+        id: check_engine_plugin
+        uses: ./.flowzone/.github/actions/check-engine
       - name: Check engine
         id: check_engine_22
         run: |

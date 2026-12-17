@@ -32,6 +32,7 @@ const readJson = (path) => JSON.parse(readFileSync(repoFile(path), "utf8"));
 
 // Each plugin, and the npm packages it pins
 const plugins = {
+	"check-engine": ["check-engine"],
 	flowzonify: ["flowzonify"],
 	cloudformation: ["yaml"],
 };
@@ -39,6 +40,7 @@ const plugins = {
 // How each plugin's install step makes its packages available: on PATH, and as a
 // `node-modules` step output (for NODE_PATH, or the plugin's own require())
 const exposes = {
+	"check-engine": { onPath: true },
 	flowzonify: { onPath: true },
 	cloudformation: { nodeModules: true },
 };
@@ -46,6 +48,7 @@ const exposes = {
 // Each job that uses a plugin, and the plugins it uses
 const jobs = {
 	check_config: ["flowzonify"],
+	is_npm: ["check-engine"],
 	is_cloudformation: ["cloudformation"],
 };
 
@@ -63,7 +66,7 @@ const workflowPin = (action) =>
 // Runs a `run:` step of a plugin's action.yml as the runner would: in a copy of the plugin's
 // folder (its `working-directory`, github.action_path), with `path` directories first on PATH.
 // Returns the exit status, output, the GITHUB_PATH and GITHUB_OUTPUT files, and the folder.
-const runActionStep = (plugin, step, { path = [], env = {} } = {}) => {
+const runActionStep = (plugin, step, { path = [], env = {}, keep } = {}) => {
 	expect(step.shell).to.equal("bash");
 	expect(step["working-directory"]).to.equal("${{ github.action_path }}");
 	expect(step.run).not.to.include("${{");
@@ -103,6 +106,7 @@ const runActionStep = (plugin, step, { path = [], env = {} } = {}) => {
 					.map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
 			),
 			actionPath: realpathSync(actionPath),
+			...(keep ? keep(actionPath) : {}),
 		};
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
@@ -192,7 +196,21 @@ for (const [plugin, packages] of Object.entries(plugins)) {
 			const dir = mkdtempSync(join(tmpdir(), "flowzone-npm-log-"));
 			try {
 				const log = join(dir, "npm.log");
-				const run = runActionStep(plugin, install, { path: [stubNpm(log)] });
+				const yargs = "node_modules/yargs/package.json";
+				const run = runActionStep(plugin, install, {
+					// check-engine patches yargs once it is installed
+					path: [
+						stubNpm(
+							log,
+							`mkdir -p node_modules/yargs; echo '{"type": "module"}' >${yargs};`,
+						),
+					],
+					keep: (actionPath) => ({
+						yargs: existsSync(join(actionPath, yargs))
+							? JSON.parse(readFileSync(join(actionPath, yargs), "utf8"))
+							: undefined,
+					}),
+				});
 				expect(run.status, run.output).to.equal(0);
 				const calls = readFileSync(log, "utf8").trim().split("\n");
 				expect(calls[0]).to.equal(
@@ -208,6 +226,9 @@ for (const [plugin, packages] of Object.entries(plugins)) {
 				expect(run.outputs["node-modules"]).to.equal(
 					nodeModules ? join(run.actionPath, "node_modules") : undefined,
 				);
+				if (plugin === "check-engine") {
+					expect(run.yargs).to.deep.equal({ type: "commonjs" });
+				}
 			} finally {
 				rmSync(dir, { recursive: true, force: true });
 			}
