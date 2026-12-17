@@ -3,6 +3,7 @@
 // running workflow into .flowzone, sparse, with only the plugins they use, with the job's own
 // token and no credential kept, and hide that checkout from the caller's git.
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
 	cpSync,
 	existsSync,
@@ -19,11 +20,13 @@ import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import { expect } from "chai";
 import { parse } from "yaml";
-import { interpolate, runBashStep, stubCommands } from "./actions.mjs";
+import { condition, interpolate, runBashStep, stubCommands } from "./actions.mjs";
 import {
 	FLOWZONE_PATH,
+	findStep,
 	isFlowzoneCheckout,
 	pluginStep,
+	runGithubScript,
 	workflow,
 } from "./workflow.mjs";
 
@@ -32,6 +35,8 @@ const readJson = (path) => JSON.parse(readFileSync(repoFile(path), "utf8"));
 
 // Each plugin, and the npm packages it pins
 const plugins = {
+	semver: ["semver"],
+	versionist: ["balena-versionist", "versionist"],
 	"check-engine": ["check-engine"],
 	flowzonify: ["flowzonify"],
 	cloudformation: ["yaml"],
@@ -40,6 +45,8 @@ const plugins = {
 // How each plugin's install step makes its packages available: on PATH, and as a
 // `node-modules` step output (for NODE_PATH, or the plugin's own require())
 const exposes = {
+	semver: { onPath: true },
+	versionist: { onPath: true, nodeModules: true },
 	"check-engine": { onPath: true },
 	flowzonify: { onPath: true },
 	cloudformation: { nodeModules: true },
@@ -47,6 +54,7 @@ const exposes = {
 
 // Each job that uses a plugin, and the plugins it uses
 const jobs = {
+	versioned_source: ["semver", "versionist"],
 	check_config: ["flowzonify"],
 	is_npm: ["check-engine"],
 	is_cloudformation: ["cloudformation"],
@@ -235,6 +243,31 @@ for (const [plugin, packages] of Object.entries(plugins)) {
 		});
 	});
 }
+
+describe("the versionist plugin's npm cache", () => {
+	const action = parse(readFileSync(repoFile(`${pluginDir("versionist")}/action.yml`), "utf8"));
+	const [locate, cache, install] = action.runs.steps;
+
+	it("is restored before the install, from npm's content-addressed cache only", () => {
+		expect(cache.uses).to.match(/^actions\/cache@/);
+		expect(cache.with.path).to.equal("${{ steps.npm_cache.outputs.path }}");
+		expect(cache.with.key).to.equal("${{ steps.npm_cache.outputs.key }}");
+		// A key from another lockfile could only bring back packages this one does not use
+		expect(cache.with["restore-keys"]).to.equal(undefined);
+		expect(install.run).to.match(/npm ci\b/);
+	});
+
+	it("is keyed on the plugin's lockfile", () => {
+		const run = runActionStep("versionist", locate);
+		expect(run.status, run.output).to.equal(0);
+		const hash = createHash("sha256")
+			.update(readFileSync(repoFile(`${pluginDir("versionist")}/package-lock.json`)))
+			.digest("hex");
+		expect(run.outputs.key).to.equal(`flowzone-versionist-npm-Linux-${hash}`);
+		expect(run.outputs.path).to.match(/\/_cacache$/);
+		expect(run.outputs.path).not.to.include("node_modules");
+	});
+});
 
 for (const [jobName, used] of Object.entries(jobs)) {
 	describe(`${jobName} (${used.join(", ")} plugin)`, () => {
@@ -449,4 +482,165 @@ describe("excluding the Flowzone checkout from the caller's git", () => {
 			expect(run(subdirectory).status).to.not.equal(0);
 		});
 	});
+});
+
+describe("versioned_source's Run balena-versionist", () => {
+	const step = findStep("versioned_source", (s) => s.id === "versionist");
+
+	it("loads balena-versionist from the versionist plugin, not the caller's checkout", async () => {
+		expect(step.env.NODE_MODULES).to.equal(
+			"${{ steps.versionist_plugin.outputs.node-modules }}",
+		);
+		const dir = realpathSync(mkdtempSync(join(tmpdir(), "flowzone-versionist-")));
+		try {
+			// A stand-in for the plugin's install, and a decoy committed to the caller's checkout
+			const fake = (root, version) => {
+				const pkg = join(root, "node_modules", "balena-versionist");
+				mkdirSync(pkg, { recursive: true });
+				writeFileSync(
+					join(pkg, "index.js"),
+					`exports.runBalenaVersionist = async () => "${version}";\n`,
+				);
+			};
+			const plugin = join(dir, "plugin");
+			const workspace = join(dir, "workspace");
+			fake(plugin, "1.2.3");
+			fake(workspace, "6.6.6");
+			const outputs = {};
+			const core = {
+				setSecret: () => {},
+				setFailed: (message) => {
+					throw new Error(message);
+				},
+				setOutput: (name, value) => {
+					outputs[name] = value;
+				},
+			};
+			const version = await runGithubScript(step, {
+				core,
+				cwd: workspace,
+				env: {
+					NODE_MODULES: join(plugin, "node_modules"),
+					GITHUB_WORKSPACE: workspace,
+					GITHUB_TOKEN: "token",
+					GITHUB_SERVER_URL: "https://github.com",
+					GITHUB_REPOSITORY_OWNER: "owner",
+				},
+			});
+			expect(version).to.equal("1.2.3");
+			expect(outputs).to.deep.equal({ semver: "1.2.3", tag: "v1.2.3" });
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("versioned_source with versioning disabled", () => {
+	const job = "versioned_source";
+	const semver = pluginStep(job, "semver");
+	const versionist = pluginStep(job, "versionist");
+	const context = (disable) => ({ inputs: { disable_versioning: disable } });
+
+	it("still installs semver, which git_describe runs", () => {
+		expect(condition(semver.if, context(true))).to.equal(true);
+		const describe = findStep(job, (s) => s.id === "git_describe");
+		expect(describe.if).to.equal(undefined);
+		expect(describe.run).to.match(/\bsemver -c -l\b/);
+		expect(steps(job).indexOf(semver)).to.be.lessThan(steps(job).indexOf(describe));
+	});
+
+	it("does not install versionist, nor run a step that reads it", () => {
+		expect(condition(versionist.if, context(true))).to.equal(false);
+		expect(condition(versionist.if, context(false))).to.equal(true);
+		const readers = steps(job).filter((s) =>
+			JSON.stringify(s).includes("steps.versionist_plugin.outputs"),
+		);
+		expect(readers).to.not.be.empty;
+		for (const step of readers) {
+			expect(condition(step.if, context(true)), step.name).to.equal(false);
+		}
+	});
+});
+
+describe("versioned_source's Create blobs and tree objects", () => {
+	const step = findStep("versioned_source", (s) => s.id === "create_tree");
+	const gitEnv = {
+		GIT_CONFIG_GLOBAL: "/dev/null",
+		GIT_CONFIG_NOSYSTEM: "1",
+		GIT_AUTHOR_NAME: "t",
+		GIT_AUTHOR_EMAIL: "t@example.com",
+		GIT_COMMITTER_NAME: "t",
+		GIT_COMMITTER_EMAIL: "t@example.com",
+	};
+
+	// The tree paths the step sends, with Flowzone checked out at .flowzone as a repository
+	// (actions/checkout with git) or as plain files (its REST API fallback), and a plugin's
+	// node_modules installed in it. Either ignored, as the exclude step leaves it, or
+	// un-ignored by a caller whose .gitignore re-includes every directory.
+	const sentPaths = async ({ nested, ignored }) => {
+		const repo = realpathSync(mkdtempSync(join(tmpdir(), "flowzone-tree-")));
+		try {
+			const git = (cwd, ...args) =>
+				execFileSync("git", args, { cwd, env: { ...process.env, ...gitEnv } }).toString();
+			git(repo, "init", "-q");
+			if (!ignored) {
+				writeFileSync(join(repo, ".gitignore"), "*\n!*/\n!.*\n!CHANGELOG.md\n");
+			}
+			writeFileSync(join(repo, "CHANGELOG.md"), "# Changelog\n");
+			git(repo, "add", "-A");
+			git(repo, "commit", "-qm", "base");
+			const parentSha = git(repo, "rev-parse", "HEAD").trim();
+			if (ignored) {
+				writeFileSync(join(repo, ".git", "info", "exclude"), "/.flowzone/\n");
+			}
+
+			const flowzone = join(repo, FLOWZONE_PATH);
+			const plugin = join(flowzone, pluginDir("versionist"));
+			mkdirSync(join(plugin, "node_modules", "semver"), { recursive: true });
+			writeFileSync(join(plugin, "action.yml"), "name: versionist\n");
+			writeFileSync(join(plugin, ".npmrc"), "\n");
+			if (nested) {
+				git(flowzone, "init", "-q");
+				git(flowzone, "add", "-A");
+				git(flowzone, "commit", "-qm", "flowzone");
+			}
+			writeFileSync(join(plugin, "node_modules", "semver", "index.js"), "\n");
+			// What versionist changes
+			writeFileSync(join(repo, "CHANGELOG.md"), "# Changelog\n\n## 1.0.1\n");
+
+			let sent;
+			const github = {
+				rest: {
+					git: {
+						createBlob: async () => ({ data: { sha: "b".repeat(40) } }),
+						createTree: async ({ tree }) => {
+							sent = tree.map((e) => e.path);
+							return { data: { sha: "mock" } };
+						},
+					},
+				},
+			};
+			await runGithubScript(step, {
+				github,
+				core: { info: () => {}, setOutput: () => {}, warning: () => {} },
+				context: { repo: { owner: "o", repo: "r" } },
+				env: { ...gitEnv, PARENT_COMMIT_SHA: parentSha },
+				cwd: repo,
+			});
+			return sent;
+		} finally {
+			rmSync(repo, { recursive: true, force: true });
+		}
+	};
+
+	for (const nested of [true, false]) {
+		const as = nested ? "a repository" : "plain files";
+		it(`leaves out Flowzone's checkout, as ${as}, ignored as the exclude step leaves it`, async () => {
+			expect(await sentPaths({ nested, ignored: true })).to.deep.equal(["CHANGELOG.md"]);
+		});
+
+		it(`leaves out Flowzone's checkout, as ${as}, that the caller's .gitignore un-ignores`, async () => {
+			expect(await sentPaths({ nested, ignored: false })).to.deep.equal(["CHANGELOG.md"]);
+		});
+	}
 });
