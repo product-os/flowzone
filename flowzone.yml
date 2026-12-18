@@ -5718,7 +5718,7 @@ jobs:
           python -m pip install "cfn-lint==${CFN_LINT_VERSION}"
         env:
           # renovate: datasource=github-releases depName=aws-cloudformation/cfn-lint
-          CFN_LINT_VERSION: 1.62.0
+          CFN_LINT_VERSION: 1.64.0
 
       - name: Lint template
         run: |
