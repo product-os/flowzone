@@ -4935,7 +4935,7 @@ jobs:
 
       # https://github.com/softprops/action-gh-release
       - name: Publish draft release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           token: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
           name: ${{ github.event.pull_request.head.ref }}
@@ -5046,7 +5046,7 @@ jobs:
           github.event_name == 'push' &&
           needs.event_types.outputs.fork_merge == 'true' &&
           needs.versioned_source.outputs.tag != ''
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           token: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
           name: ${{ needs.versioned_source.outputs.tag }}
