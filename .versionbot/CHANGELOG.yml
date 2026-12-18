@@ -1,4 +1,65 @@
 - commits:
+    - subject: Install semver and versionist from locked Flowzone plugins
+      hash: 22c9dfa2491d062729fb6b80c88b23b3e85c0e9b
+      body: >
+        versioned_source runs both tools from plugins, not npx or a global npm
+
+        install. The versionist plugin caches npm downloads. The versioned
+        commit
+
+        does not include .flowzone.
+      footer:
+        Change-type: patch
+        change-type: patch
+        Claude-Session: https://claude.ai/code/session_0166rPqxczQ1mkErPuQzGyTJ
+        claude-session: https://claude.ai/code/session_0166rPqxczQ1mkErPuQzGyTJ
+      author: Claude
+      nested: []
+    - subject: Install check-engine from a locked Flowzone plugin
+      hash: ef6d1ce84d4f74a5faeec74ec230cd0fac7680bc
+      body: |
+        is_npm runs check-engine from the plugin, not a global npm install. The
+        plugin applies the yargs patch.
+      footer:
+        Change-type: patch
+        change-type: patch
+        Claude-Session: https://claude.ai/code/session_0166rPqxczQ1mkErPuQzGyTJ
+        claude-session: https://claude.ai/code/session_0166rPqxczQ1mkErPuQzGyTJ
+      author: Claude
+      nested: []
+    - subject: Install flowzonify from a locked Flowzone plugin
+      hash: 2e98a0153a3de0a14492dea92cb6d7c4d1d8fbb3
+      body: |
+        check_config runs flowzonify from the plugin, not npm exec. This removes
+        the Renovate pin for FLOWZONIFY_VERSION.
+      footer:
+        Change-type: patch
+        change-type: patch
+        Claude-Session: https://claude.ai/code/session_0166rPqxczQ1mkErPuQzGyTJ
+        claude-session: https://claude.ai/code/session_0166rPqxczQ1mkErPuQzGyTJ
+      author: Claude
+      nested: []
+    - subject: Validate CloudFormation files with a locked Flowzone plugin
+      hash: 4d28a433ffdc045654ba9035c0781f3b9a517b86
+      body: >
+        A plugin is a composite action in .github/actions with its own lockfile.
+
+        It installs its packages with npm ci --ignore-scripts. Each job gets
+        only
+
+        its plugins in .flowzone and adds .flowzone to the caller's git exclude
+        file.
+      footer:
+        Change-type: patch
+        change-type: patch
+        Claude-Session: https://claude.ai/code/session_0166rPqxczQ1mkErPuQzGyTJ
+        claude-session: https://claude.ai/code/session_0166rPqxczQ1mkErPuQzGyTJ
+      author: Claude
+      nested: []
+  version: 23.4.112
+  title: ""
+  date: 2026-12-18T17:40:31.002Z
+- commits:
     - subject: Update product-os/docusaurus-builder action to v2.1.71
       hash: 95eafd93ce2cbdd21a0adbd353241731a283e6d6
       body: |
