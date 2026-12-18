@@ -202,6 +202,19 @@ jobs:
       # Required: false
       docker_publish_platform_tags: false
 
+      # JSON array of docker compose tests, each an object with the `service` to run and an
+      # optional compose `profile` to activate, for example:
+      # `[{"service": "sut"},{"profile": "e2e", "service": "sut-e2e"}]`
+      # Entries run one after another in each docker test job, and the image artifact is only
+      # uploaded once all of them have passed. The base composition (no profile) is always
+      # rendered and built first, with the profiles overlaid on top. If empty, the `sut` service
+      # is run without a profile. If a profile is specified, the stack is brought up with `compose
+      # up ..` instead of `run` to ensure network aliases are created. Use this for more
+      # comprehensive tests that require multiple components to work together on the test network.
+      # Type: string
+      # Required: false
+      docker_compose_profiles: 
+
       # balenaCloud environment
       # Type: string
       # Required: false
