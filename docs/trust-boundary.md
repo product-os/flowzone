@@ -111,6 +111,11 @@ publish + finalize, because `docker_finalize` retags the `build-<sha>` images th
 likewise run test → publish → finalize on this lane, since a caller's `custom_finalize` may
 consume its `custom_publish` output (the action bodies are caller-defined).
 
+CloudFormation stacks do not run on this lane yet. `is_cloudformation` reports them disabled for
+a pushed commit, with a warning saying so, so `cloudformation_test` and `cloudformation_finalize`
+skip for a fork merge. Stacks run on the pull request events of a pull request from the
+repository itself: change sets are created while it is open and executed when it merges.
+
 ## Migration
 
 - **Fork testing** requires a caller change. The previous caller snippet routed fork PRs to
