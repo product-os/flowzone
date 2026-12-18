@@ -100,7 +100,8 @@ merge → finalize).
 The rebuild is deliberate. Reusing a fork PR's uploaded artifact would let a fork publish bytes
 that do not match its reviewed source, built under its own workflow — a supply-chain break. So
 the fork-merge push downloads **same-run** artifacts produced by the rebuild; the cross-run
-artifact lookup (`dawidd6/action-download-artifact`, keyed by commit SHA) is used only on the
+artifact lookup (first-party `actions/github-script` and `actions/download-artifact`, keyed by
+commit SHA, with an `actions: read` app token) is used only on the
 internal-merge and tag lanes, whose artifact was built in a trusted earlier run.
 
 On this lane there is no reviewer for a "draft", so pure-draft steps are skipped: the GitHub
