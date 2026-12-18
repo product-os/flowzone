@@ -21,6 +21,18 @@ export const findStep = (jobName, predicate) => {
 	return step;
 };
 
+// Where jobs check out Flowzone itself, for its plugins in .github/actions/<plugin>
+export const FLOWZONE_PATH = ".flowzone";
+
+// The checkout of Flowzone's own plugins (`checkoutFlowzone`), not the caller's
+export const isFlowzoneCheckout = (step) =>
+	step.uses?.startsWith("actions/checkout@") === true &&
+	step.with?.path === FLOWZONE_PATH;
+
+// A step that runs one of those plugins
+export const pluginStep = (jobName, plugin) =>
+	findStep(jobName, (s) => s.uses === `./${FLOWZONE_PATH}/.github/actions/${plugin}`);
+
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
 
 // Runs a github-script step's `script` the way actions/github-script does: as the body of
