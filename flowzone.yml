@@ -2666,7 +2666,7 @@ jobs:
           version: ${{ env.KUBERNETES_VERSION }}
         env:
           # renovate: datasource=github-releases depName=kubernetes/kubernetes
-          KUBERNETES_VERSION: v1.37.4
+          KUBERNETES_VERSION: v1.38.0
 
       - <<: *setupHelm
         with:
