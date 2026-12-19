@@ -3966,7 +3966,7 @@ jobs:
       - name: Setup AWS CLI
         uses: product-os/setup-awscli-action@6f40bfe10bab7111b0caa76138f0c3e1c4ecb55a
         env:
-          AWSCLI_VERSION: 2.44.3
+          AWSCLI_VERSION: 2.44.5
         with:
           version: ${{ env.AWSCLI_VERSION }}
       - name: Warn if tests skipped
@@ -4221,7 +4221,7 @@ jobs:
       - name: Setup AWS CLI
         uses: product-os/setup-awscli-action@6f40bfe10bab7111b0caa76138f0c3e1c4ecb55a
         env:
-          AWSCLI_VERSION: 2.44.3
+          AWSCLI_VERSION: 2.44.5
         with:
           version: ${{ env.AWSCLI_VERSION }}
       - name: Login to GitHub Container Registry
@@ -6646,7 +6646,7 @@ jobs:
       - name: Setup AWS CLI
         uses: product-os/setup-awscli-action@6f40bfe10bab7111b0caa76138f0c3e1c4ecb55a
         env:
-          AWSCLI_VERSION: 2.44.3
+          AWSCLI_VERSION: 2.44.5
         with:
           version: ${{ env.AWSCLI_VERSION }}
       - name: Random delay
@@ -7034,7 +7034,7 @@ jobs:
       - name: Setup AWS CLI
         uses: product-os/setup-awscli-action@6f40bfe10bab7111b0caa76138f0c3e1c4ecb55a
         env:
-          AWSCLI_VERSION: 2.44.3
+          AWSCLI_VERSION: 2.44.5
         with:
           version: ${{ env.AWSCLI_VERSION }}
       - name: Random delay
