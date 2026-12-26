@@ -309,7 +309,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id && github.event_name == 'push'
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token
@@ -382,7 +382,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id && needs.event_types.outputs.trusted == 'true'
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token
@@ -1014,7 +1014,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token
@@ -1229,7 +1229,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token
@@ -1448,7 +1448,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Checkout versioned commit
@@ -1771,7 +1771,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -2123,7 +2123,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -2808,7 +2808,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id && needs.versioned_source.outputs.has_submodules == 'true'
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -3027,7 +3027,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -3202,7 +3202,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -3411,7 +3411,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token
@@ -3478,7 +3478,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token
@@ -3548,7 +3548,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -4372,7 +4372,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -4489,7 +4489,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -4666,7 +4666,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -4853,7 +4853,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -5014,7 +5014,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -5162,7 +5162,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -5317,7 +5317,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token
@@ -5367,7 +5367,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token
@@ -5439,7 +5439,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token
@@ -5547,7 +5547,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -5675,7 +5675,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -5822,7 +5822,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -5934,7 +5934,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -6037,7 +6037,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -6152,7 +6152,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -6260,7 +6260,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -6363,7 +6363,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -6460,7 +6460,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -6576,7 +6576,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token for checkout
@@ -7267,7 +7267,7 @@ jobs:
       - name: Decode private key
         if: inputs.app_id
         id: decode
-        uses: product-os/decode-private-key@f257e404ce6b385b179b6132c1db691f2142c015
+        uses: product-os/decode-private-key@0aa4375eb7a6af13ee5a446c3ca9a29d0ae23a3a
         with:
           secret: ${{ secrets.FLOWZONE_APP_PRIVATE_KEY || secrets.GH_APP_PRIVATE_KEY }}
       - name: Generate GitHub App installation token
