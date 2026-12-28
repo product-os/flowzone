@@ -1,4 +1,24 @@
 - commits:
+    - subject: Skip CloudFormation on a pushed merge commit on purpose
+      hash: 3e05c72e86941836e6625ef290878d28d588e05a
+      body: |
+        The validate step read `pull_request.head`, which a push doesn't have,
+        so it threw and reported "Failed to parse CloudFormation templates".
+
+        Take the head from `pull_request.head`, or from `head_commit` on push,
+        like the stacks matrix does. Pushes are now skipped with their own
+        warning, as is an event with no head. Pull requests are unchanged.
+      footer:
+        Change-type: patch
+        change-type: patch
+        Claude-Session: https://claude.ai/code/session_0166rPqvEDd5xfC6TSyoqPst
+        claude-session: https://claude.ai/code/session_0166rPqvEDd5xfC6TSyoqPst
+      author: Claude
+      nested: []
+  version: 23.4.129
+  title: ""
+  date: 2026-12-28T22:39:30.939Z
+- commits:
     - subject: Update dependency aws/aws-cli to v2.44.9
       hash: 50c88757dd3867d05ace140712a6068b14b9764f
       body: |
