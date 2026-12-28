@@ -11,7 +11,7 @@ name: "Flowzone CloudFormation"
 description: "Validate aws-cf-templates.{json,yaml,yml} with the YAML parser from this folder's lockfile"
 outputs:
   enabled:
-    description: "'true' if the file lists stacks and the event is not a pull request from another repository"
+    description: "'true' if the file lists stacks and the event is a pull request (open or merged) from this repository"
     value: ${{ steps.validate.outputs.enabled }}
   result:
     description: "The parsed file, as JSON, when enabled is 'true'"
@@ -47,9 +47,14 @@ runs:
           // first, where a node_modules in the caller's checkout could stand in for it.
           const yaml = require(path.join(process.env.NODE_MODULES, 'yaml'));
 
+          const skip = (message) => {
+            core.warning(message);
+            core.setOutput('enabled', 'false');
+          };
+
+          // Read JSON file if it exists, followed by YAML, followed by YML
+          let parsed;
           try {
-            // Read JSON file if it exists, followed by YAML, followed by YML
-            let parsed;
             if (fs.existsSync('aws-cf-templates.json')) {
               parsed = JSON.parse(fs.readFileSync('aws-cf-templates.json', 'utf8'));
             } else if (fs.existsSync('aws-cf-templates.yaml')) {
@@ -57,27 +62,33 @@ runs:
             } else if (fs.existsSync('aws-cf-templates.yml')) {
               parsed = yaml.parse(fs.readFileSync('aws-cf-templates.yml', 'utf8'));
             }
-            const hasStacks = parsed && parsed.stacks;
-
-            if (!hasStacks) {
-              core.warning('invalid YAML/JSON or no CloudFormation stacks?');
-              core.setOutput('enabled', 'false');
-              return;
-            }
-
-            // Check if this is an external PR
-            const isExternalPR = context.payload.pull_request.head.repo.full_name != context.payload.repository.full_name;
-
-            if (isExternalPR) {
-              core.warning('CloudFormation stacks are skipped for external contributions.');
-              core.setOutput('enabled', 'false');
-              return;
-            }
-
-            core.setOutput('enabled', 'true');
-            return parsed;
-
           } catch (error) {
-            core.warning(`Failed to parse CloudFormation templates: ${error.message}`);
-            core.setOutput('enabled', 'false');
+            return skip(`Failed to parse CloudFormation templates: ${error.message}`);
           }
+
+          if (!parsed?.stacks) {
+            return skip('invalid YAML/JSON or no CloudFormation stacks?');
+          }
+
+          // The head comes from pull_request.head, or head_commit on push, as HEAD_SHA does in
+          // the job's `Generate stacks matrix` step.
+          const { payload } = context;
+          const pr = payload.pull_request;
+          if (pr == null) {
+            const sha = payload.head_commit?.id;
+            if (sha == null) {
+              return skip('CloudFormation stacks are skipped: the event has no head commit, from a pull request or a push.');
+            }
+            // A pushed commit is already merged (on the push lane, a fork merge). Stacks stay on
+            // pull request events for now: see docs/trust-boundary.md.
+            return skip(`CloudFormation stacks are skipped for the merged commit ${sha} on the push lane: for now they run on pull request events only.`);
+          }
+
+          // A deleted fork has no head repo, and counts as external too
+          const headRepo = pr.head?.repo?.full_name;
+          if (headRepo == null || headRepo !== payload.repository?.full_name) {
+            return skip('CloudFormation stacks are skipped for external contributions.');
+          }
+
+          core.setOutput('enabled', 'true');
+          return parsed;
