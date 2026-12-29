@@ -4840,7 +4840,7 @@ jobs:
           token: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
 
       - name: Create or update Cloudflare Pages link comment if deployment link present
-        uses: peter-evans/create-or-update-comment@e8674b075228eee787fea43ef493e45ece1004c9 # v5.0.0
+        uses: peter-evans/create-or-update-comment@ee1792e7f5fa94c6de14b15cce9615664734c35d # v5.0.1
         if: github.event.pull_request.number && steps.deploy_cf_pages.outputs.deployment-url != ''
         with:
           comment-id: ${{ steps.find_cf_comment.outputs.comment-id }}
