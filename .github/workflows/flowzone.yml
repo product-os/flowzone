@@ -1259,7 +1259,7 @@ jobs:
           comment-author: flowzone-app[bot]
           body-regex: \* \[only keep the important and rephrase(, leaving this in place will allow the comment to be clobbered)?\]
           token: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
-      - uses: peter-evans/create-or-update-comment@e8674b075228eee787fea43ef493e45ece1004c9
+      - uses: peter-evans/create-or-update-comment@ee1792e7f5fa94c6de14b15cce9615664734c35d
         if: |
           needs.release_notes.outputs.comment != '' &&
           (
@@ -1382,7 +1382,7 @@ jobs:
           type: stream
           topic: ${{ vars.ZULIP_TOPIC }}
           content: ${{ steps.find_comment.outputs.comment-body }}
-      - uses: peter-evans/create-or-update-comment@e8674b075228eee787fea43ef493e45ece1004c9
+      - uses: peter-evans/create-or-update-comment@ee1792e7f5fa94c6de14b15cce9615664734c35d
         if: steps.zulip_send.outcome == 'success'
         continue-on-error: true
         with:
