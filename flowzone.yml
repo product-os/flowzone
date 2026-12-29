@@ -4831,7 +4831,7 @@ jobs:
       # Tag pushes, direct pushes and fork merges also deploy, but have no pull request to
       # comment on. find-comment would query issue 0 and fail the job after the deploy.
       - name: Find Cloudflare Pages link comment
-        uses: peter-evans/find-comment@b30e6a3c0ed37e7c023ccd3f1db5c6c0b0c23aad # v4.0.0
+        uses: peter-evans/find-comment@7bb51b3866e660a7eb06e08a0cf7d91463c82b67 # v4.0.1
         id: find_cf_comment
         if: github.event.pull_request.number
         with:
