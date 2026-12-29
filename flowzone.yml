@@ -2123,7 +2123,7 @@ jobs:
           permission-issues: read
           permission-pull-requests: write
 
-      - uses: peter-evans/find-comment@b30e6a3c0ed37e7c023ccd3f1db5c6c0b0c23aad # v4
+      - uses: peter-evans/find-comment@7bb51b3866e660a7eb06e08a0cf7d91463c82b67 # v4
         id: find_comment
         if: needs.release_notes.outputs.comment != ''
         with:
@@ -2132,7 +2132,7 @@ jobs:
           body-includes: "#release-notes"
           token: ${{ steps.gh_app_token.outputs.token || secrets.FLOWZONE_TOKEN }}
 
-      - uses: peter-evans/find-comment@b30e6a3c0ed37e7c023ccd3f1db5c6c0b0c23aad # v4
+      - uses: peter-evans/find-comment@7bb51b3866e660a7eb06e08a0cf7d91463c82b67 # v4
         id: find_edited_comment
         if: needs.release_notes.outputs.comment != ''
         with:
