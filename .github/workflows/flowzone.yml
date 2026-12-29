@@ -5280,7 +5280,7 @@ jobs:
         run: |
           echo "cloudflare_deployment_url=${DEPLOYMENT_URL}" >> "$GITHUB_OUTPUT"
       - name: Find Cloudflare Pages link comment
-        uses: peter-evans/find-comment@b30e6a3c0ed37e7c023ccd3f1db5c6c0b0c23aad
+        uses: peter-evans/find-comment@7bb51b3866e660a7eb06e08a0cf7d91463c82b67
         id: find_cf_comment
         if: github.event.pull_request.number
         with:
