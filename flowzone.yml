@@ -2143,7 +2143,7 @@ jobs:
 
       # to prevent clobbering edited comments, run only if no previous draft comment is
       # .. found, or if one exists, it is unedited
-      - uses: peter-evans/create-or-update-comment@ee1792e7f5fa94c6de14b15cce9615664734c35d # v5
+      - uses: peter-evans/create-or-update-comment@e9ce7558a3004160b6faead2e02f5b034f67f4ce # v5
         if: |
           needs.release_notes.outputs.comment != '' &&
           (
@@ -2213,7 +2213,7 @@ jobs:
           content: "${{ steps.find_comment.outputs.comment-body }}"
 
       # quick visual signal that we've sent a message
-      - uses: peter-evans/create-or-update-comment@ee1792e7f5fa94c6de14b15cce9615664734c35d # v5
+      - uses: peter-evans/create-or-update-comment@e9ce7558a3004160b6faead2e02f5b034f67f4ce # v5
         if: steps.zulip_send.outcome == 'success'
         continue-on-error: true
         with:
