@@ -58,6 +58,14 @@
 			"automerge": false
 		},
 		{
+			"description": "Except non-major updates of GitHub's own actions/*, automerged once a release is 7 days old",
+			"matchManagers": ["github-actions"],
+			"matchPackageNames": ["actions/**"],
+			"matchUpdateTypes": ["minor", "patch", "digest"],
+			"minimumReleaseAge": "7 days",
+			"automerge": true
+		},
+		{
 			"description": "Update the actionlint image and its problem matcher together",
 			"matchPackageNames": ["rhysd/actionlint"],
 			"groupName": "actionlint"
